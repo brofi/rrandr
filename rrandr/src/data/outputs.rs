@@ -56,22 +56,24 @@ impl Outputs {
     pub fn first(&self) -> Option<Output> { self.imp().0.borrow().first().cloned() }
 
     pub fn append(&self, output: &Output) {
-        let index = {
+        let position = {
             let mut outputs = self.imp().0.borrow_mut();
             outputs.push(output.clone());
             u32::try_from(outputs.len() - 1).expect("ListModel should have less items")
         };
-        self.items_changed(index, 0, 1);
+        self.items_changed(position, 0, 1);
     }
 
     pub fn remove(&self, output_id: OutputId) -> Output {
-        let mut outputs = self.imp().0.borrow_mut();
-        let index = outputs
-            .iter()
-            .position(|other| other.id() == output_id)
-            .unwrap_or_else(|| panic!("no output {output_id}"));
-        let removed = outputs.remove(index);
-        self.items_changed(index.try_into().expect("ListModel should have less items"), 1, 0);
+        let (position, removed) = {
+            let mut outputs = self.imp().0.borrow_mut();
+            let index = outputs
+                .iter()
+                .position(|other| other.id() == output_id)
+                .unwrap_or_else(|| panic!("no output {output_id}"));
+            (index.try_into().expect("ListModel should have less items"), outputs.remove(index))
+        };
+        self.items_changed(position, 1, 0);
         removed
     }
 
