@@ -379,7 +379,7 @@ impl Randr {
             // Even though the crtc dimension contains the transformation, a match error
             // occurs when setting the screen size, so disable scaled CRTCs.
             let transform = self.transforms.borrow()[&crtc_id];
-            let has_scale = transform.matrix11 / 65536 != 1 || transform.matrix22 / 65536 != 1;
+            let has_scale = transform.matrix11 != FIXED_ONE || transform.matrix22 != FIXED_ONE;
             if !output.enabled()
                 || has_scale
                 || (screen_size_px_changed
@@ -440,7 +440,7 @@ impl Randr {
             let mut transform = Transform::default();
             transform.matrix11 = Fixed::from(output.scale_x()).0;
             transform.matrix22 = Fixed::from(output.scale_y()).0;
-            transform.matrix33 = Fixed::from(1.).0;
+            transform.matrix33 = FIXED_ONE;
 
             if handle_no_reply_error(
                 set_crtc_transform(&self.conn, crtc_id, transform, "bilinear".as_bytes(), &[]),
@@ -961,6 +961,8 @@ pub fn gen_xrandr_command(outputs: &Outputs) -> String {
     }
     cmd
 }
+
+const FIXED_ONE: i32 = 1 << 16;
 
 struct Fixed(i32);
 
