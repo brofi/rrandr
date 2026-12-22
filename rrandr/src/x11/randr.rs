@@ -495,7 +495,7 @@ impl Randr {
 
         let mut mm_dim = [0, 0];
         if enabled.len() == 1 {
-            let o = outputs.first().unwrap();
+            let o = enabled.first().unwrap();
             if let (Ok(w), Ok(h)) = (u16::try_from(o.mm_width()), u16::try_from(o.mm_height())) {
                 mm_dim = match o.rotation() {
                     Rotation::Left | Rotation::Right => [h, w],
