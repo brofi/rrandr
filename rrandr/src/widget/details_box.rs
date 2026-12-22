@@ -36,7 +36,6 @@ mod imp {
     use crate::data::modes::Modes;
     use crate::data::output::Output;
     use crate::data::values::I16;
-    use crate::utils::nearly_eq;
     use crate::widget::checkbutton::CheckButton;
     use crate::widget::details_child::DetailsChild;
     use crate::widget::icon_text::IconText;
@@ -481,7 +480,7 @@ mod imp {
                         || old_mode.height() != new_mode.height()
                     {
                         self.notify_updated(output, Update::Resolution);
-                    } else if nearly_eq(old_mode.refresh(), new_mode.refresh()) {
+                    } else {
                         self.notify_updated(output, Update::Refresh);
                     }
                 }
