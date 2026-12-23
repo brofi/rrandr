@@ -278,13 +278,11 @@ impl Randr {
         *self.modes.borrow_mut() = res.modes.iter().map(|m| (m.id, *m)).collect::<HashMap<_, _>>();
 
         // Update output modes
-        if mode > 0 {
-            output_info.modes = get_output_info(&self.conn, output, res.config_timestamp)
-                .expect("should request output info")
-                .reply()
-                .expect("should get output info reply")
-                .modes;
-        }
+        output_info.modes = get_output_info(&self.conn, output, res.config_timestamp)
+            .expect("should request output info")
+            .reply()
+            .expect("should get output info reply")
+            .modes;
 
         // Update primary output
         self.primary.set(
@@ -308,7 +306,11 @@ impl Randr {
             let modes: Modes = Modes::new();
             let mut mode = None;
             for mode_id in &output_info.modes {
-                modes.append(&Mode::from(self.modes.borrow()[mode_id]));
+                if let Some(mode_info) = self.modes.borrow().get(mode_id) {
+                    modes.append(&Mode::from(*mode_info));
+                } else {
+                    error!("Couldn't find mode {mode_id} for output {id}");
+                }
             }
             let mut rotation = RRotation::ROTATE0;
             let mut pos = [0, 0];
@@ -851,8 +853,8 @@ fn log_crtcs(
         debug!("XID:       {crtc_id}");
         debug!("Pos:       +{}+{}", crtc.x, crtc.y);
         debug!("Dim:       {}x{}", crtc.width, crtc.height);
-        if crtc.mode > 0 {
-            debug!("Mode:      {}: {}", crtc.mode, Mode::from(modes[&crtc.mode]));
+        if let Some(m) = modes.get(&crtc.mode) {
+            debug!("Mode:      {}: {}", crtc.mode, Mode::from(*m));
         }
         debug!("Outputs:   {:?}", crtc.outputs);
         debug!("Rot:       {:#?}", crtc.rotation);
@@ -893,11 +895,15 @@ fn log_outputs(outputs: &HashMap<OutputId, OutputInfo>, modes: &HashMap<ModeId, 
             debug!("Dim:   {}x{} mm", output.mm_width, output.mm_height);
             debug!("Preferred modes:");
             for mode_id in &output.modes[0..output.num_preferred.into()] {
-                debug!("    {}: {}", mode_id, Mode::from(modes[mode_id]));
+                if let Some(m) = modes.get(mode_id) {
+                    debug!("    {}: {}", mode_id, Mode::from(*m));
+                }
             }
             debug!("Modes:");
             for mode_id in &output.modes {
-                debug!("    {}: {}", mode_id, Mode::from(modes[mode_id]));
+                if let Some(m) = modes.get(mode_id) {
+                    debug!("    {}: {}", mode_id, Mode::from(*m));
+                }
             }
             debug!("Clones: {:?}", output.clones);
         }
