@@ -94,8 +94,13 @@ impl DrawContext {
         layout.set_font_description(Some(&desc));
 
         let (w, h) = layout.pixel_size();
-        if f64::from(w) <= rect.width() - f64::from(PADDING) * 2.
-            && f64::from(h) <= rect.height() - f64::from(PADDING) * 2.
+        let (w_rot, h_rot) = match rotation {
+            Rotation::Normal | Rotation::Inverted => (w, h),
+            Rotation::Left | Rotation::Right => (h, w),
+        };
+
+        if f64::from(w_rot) <= rect.width() - f64::from(PADDING) * 2.
+            && f64::from(h_rot) <= rect.height() - f64::from(PADDING) * 2.
         {
             self.cairo.set_source_color(&self.config.display_text_color().into());
             self.cairo.move_to(rect.x() + rect.width() / 2., rect.y() + rect.height() / 2.);
