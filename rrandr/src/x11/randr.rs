@@ -186,24 +186,6 @@ impl Randr {
         debug!("Position: ({x},{y})");
         debug!("Dimension: {width}x{height}");
 
-        let mut crtcs = self.crtcs.borrow_mut();
-        let Some(crtc_info) = crtcs.get_mut(&crtc) else {
-            debug!("New CRTC found: {crtc}");
-            let crtc_info = self
-                .conn
-                .randr_get_crtc_info(crtc, timestamp)
-                .expect("should send crtc request")
-                .reply()
-                .expect("should get crtc reply");
-            crtcs.insert(crtc, crtc_info);
-            return;
-        };
-
-        crtc_info.mode = mode;
-        crtc_info.rotation = rot;
-        crtc_info.x = x;
-        crtc_info.y = y;
-
         let transform = self
             .conn
             .randr_get_crtc_transform(crtc)
@@ -213,17 +195,34 @@ impl Randr {
             .current_transform;
         self.transforms.borrow_mut().insert(crtc, transform);
 
-        let sx = f64::from(Fixed(transform.matrix11));
-        let sy = f64::from(Fixed(transform.matrix22));
-        let [w, h] = if rot.intersects(RRotation::ROTATE90 | RRotation::ROTATE270) {
-            [height, width]
-        } else {
-            [width, height]
-        }
-        .map(f64::from);
+        let mut crtcs = self.crtcs.borrow_mut();
+        if let Some(crtc_info) = crtcs.get_mut(&crtc) {
+            crtc_info.mode = mode;
+            crtc_info.rotation = rot;
+            crtc_info.x = x;
+            crtc_info.y = y;
 
-        crtc_info.width = (w * sx).round() as u16;
-        crtc_info.height = (h * sy).round() as u16;
+            let sx = f64::from(Fixed(transform.matrix11));
+            let sy = f64::from(Fixed(transform.matrix22));
+            let [w, h] = if rot.intersects(RRotation::ROTATE90 | RRotation::ROTATE270) {
+                [height, width]
+            } else {
+                [width, height]
+            }
+            .map(f64::from);
+
+            crtc_info.width = (w * sx).round() as u16;
+            crtc_info.height = (h * sy).round() as u16;
+        } else {
+            debug!("New CRTC found: {crtc}");
+            let crtc_info = self
+                .conn
+                .randr_get_crtc_info(crtc, timestamp)
+                .expect("should send crtc request")
+                .reply()
+                .expect("should get crtc reply");
+            crtcs.insert(crtc, crtc_info);
+        }
     }
 
     fn handle_output_change(&self, data: &NotifyData) {
