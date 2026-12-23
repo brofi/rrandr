@@ -64,7 +64,7 @@ msgstr "Fenster schließen"
 
 #: src/res/shortcuts.ui:38
 msgid "Close application"
-msgstr "Andwendung schließen"
+msgstr "Anwendung schließen"
 
 #: src/res/shortcuts.ui:44
 msgid "Show shortcuts"
