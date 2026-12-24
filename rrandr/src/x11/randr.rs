@@ -242,34 +242,6 @@ impl Randr {
         debug!("Connection: {conn:#?}");
         debug!("Subpixel order: {subp:#?}");
 
-        let mut outputs = self.outputs.borrow_mut();
-        let Some(output_info) = outputs.get_mut(&output) else {
-            warn!("Output: {output} not found");
-            return;
-        };
-
-        // Update CRTC association
-        if crtc != output_info.crtc {
-            // Remove output from old CRTC
-            if output_info.crtc > 0 {
-                if let Some(crtc_info) = self.crtcs.borrow_mut().get_mut(&output_info.crtc) {
-                    crtc_info.outputs.retain(|o| *o != output);
-                }
-            }
-            // Add output to new CRTC
-            if crtc > 0 {
-                if let Some(crtc_info) = self.crtcs.borrow_mut().get_mut(&crtc) {
-                    if !crtc_info.outputs.contains(&output) {
-                        crtc_info.outputs.push(output);
-                    }
-                }
-            }
-            output_info.crtc = crtc;
-        }
-
-        output_info.connection = conn;
-        output_info.subpixel_order = subp;
-
         // Update modes (there can be new and/or deleted modes)
         let res = get_screen_resources_current(&self.conn, self.root)
             .expect("should send screen resources request")
@@ -277,12 +249,38 @@ impl Randr {
             .expect("should get screen resources reply");
         *self.modes.borrow_mut() = res.modes.iter().map(|m| (m.id, *m)).collect::<HashMap<_, _>>();
 
-        // Update output modes
-        output_info.modes = get_output_info(&self.conn, output, res.config_timestamp)
+        let new_output_info = get_output_info(&self.conn, output, res.config_timestamp)
             .expect("should request output info")
             .reply()
-            .expect("should get output info reply")
-            .modes;
+            .expect("should get output info reply");
+
+        let new_crtc = new_output_info.crtc;
+        let old_crtc = self.outputs.borrow_mut().insert(output, new_output_info).map_or_else(
+            || {
+                debug!("New output found: {output}");
+                0
+            },
+            |o| o.crtc,
+        );
+
+        // Update CRTC association
+        if old_crtc != new_crtc {
+            let mut crtcs = self.crtcs.borrow_mut();
+            // Remove output from old CRTC
+            if old_crtc > 0 {
+                if let Some(crtc_info) = crtcs.get_mut(&old_crtc) {
+                    crtc_info.outputs.retain(|o| *o != output);
+                }
+            }
+            // Add output to new CRTC
+            if new_crtc > 0 {
+                if let Some(crtc_info) = crtcs.get_mut(&new_crtc) {
+                    if !crtc_info.outputs.contains(&output) {
+                        crtc_info.outputs.push(output);
+                    }
+                }
+            }
+        }
 
         // Update primary output
         self.primary.set(
