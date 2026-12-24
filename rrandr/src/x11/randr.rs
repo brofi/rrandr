@@ -363,6 +363,11 @@ impl Randr {
         debug!("Applying changes");
         let primary = outputs.iter::<Output>().map(Result::unwrap).find(Output::primary);
         let screen_size = self.get_screen_size(outputs, primary.as_ref());
+        let output_info = self.outputs.borrow();
+        let crtc_info = self.crtcs.borrow();
+        let transforms = self.transforms.borrow();
+        let mut empty_crtcs: HashMap<&CrtcId, &CrtcInfo> =
+            crtc_info.iter().filter(|(_, c)| c.outputs.is_empty()).collect();
 
         let screen_size_px_changed = self.screen_size.get().width != screen_size.width
             || self.screen_size.get().height != screen_size.height;
@@ -371,15 +376,25 @@ impl Randr {
 
         // Disable outputs
         for output in outputs.iter::<Output>().map(Result::unwrap) {
-            let crtc_id = self.outputs.borrow()[&output.id()].crtc;
-            if crtc_id == 0 {
+            let Some(crtc_id) = output_info.get(&output.id()).map(|o| &o.crtc) else {
+                error!("Unknown output {}", output.id());
+                return false;
+            };
+
+            if *crtc_id == 0 {
                 // Output already disabled
                 continue;
             }
-            let crtc = &self.crtcs.borrow()[&crtc_id];
+            let Some(crtc) = crtc_info.get(crtc_id) else {
+                error!("Unknown CRTC {}", crtc_id);
+                return false;
+            };
             // Even though the crtc dimension contains the transformation, a match error
             // occurs when setting the screen size, so disable scaled CRTCs.
-            let transform = self.transforms.borrow()[&crtc_id];
+            let Some(transform) = transforms.get(crtc_id) else {
+                error!("Unknown Transform");
+                return false;
+            };
             let has_scale = transform.matrix11 != FIXED_ONE || transform.matrix22 != FIXED_ONE;
             if !output.enabled()
                 || has_scale
@@ -392,8 +407,13 @@ impl Randr {
                 // enabled but currently don't fit the new screen size. The latter needs to be
                 // done to avoid an invalid intermediate configuration when actually setting the
                 // new screen size.
-                if handle_reply_error(self.disable_crtc(crtc_id), "disable CRTC") {
+                if handle_reply_error(self.disable_crtc(*crtc_id), "disable CRTC") {
                     return false;
+                }
+                // If the output stays disabled and it is the first output on its CRTC, it
+                // becomes free.
+                if !output.enabled() && crtc.outputs.first().is_some_and(|id| *id == output.id()) {
+                    empty_crtcs.insert(crtc_id, crtc);
                 }
             }
         }
@@ -421,19 +441,33 @@ impl Randr {
 
         // Update outputs
         for output in outputs.iter::<Output>().map(Result::unwrap).filter(Output::enabled) {
-            let output_info = &self.outputs.borrow()[&output.id()];
-            let mut crtc_id = output_info.crtc;
+            let Some(oi) = output_info.get(&output.id()) else {
+                error!("Unknown output {}", output.id());
+                return false;
+            };
+            let mut crtc_id = oi.crtc;
             if crtc_id == 0
-                || self.crtcs.borrow().get(&crtc_id).is_some_and(|ci: &CrtcInfo| {
+                || crtc_info.get(&crtc_id).is_some_and(|ci: &CrtcInfo| {
                     ci.outputs.len() > 1 && ci.outputs[0] != output.id()
                 })
             {
                 // If this output was disabled before get it a new empty CRTC. If this output is
                 // enabled, shares a CRTC with other outputs and it's not the first one listed,
                 // move it to a new empty CRTC.
-                if let Some(empty_id) = self.get_valid_empty_crtc(&output) {
-                    crtc_id = empty_id;
-                } else {
+                crtc_id = 0;
+                for cid in &oi.crtcs {
+                    if let Some(ci) = empty_crtcs.get(cid) {
+                        if ci.possible.contains(&output.id())
+                            && ci.rotations.contains(output.randr_rotation())
+                        {
+                            crtc_id = *cid;
+                            empty_crtcs.remove(&cid);
+                            break;
+                        }
+                    }
+                }
+                if crtc_id == 0 {
+                    error!("Failed to get empty CRTC for output {}", output.id());
                     return false;
                 }
             }
@@ -522,26 +556,6 @@ impl Randr {
         }
 
         ScreenSize { width, height, mwidth: mm_dim[0], mheight: mm_dim[1] }
-    }
-
-    fn get_valid_empty_crtc(&self, output: &Output) -> Option<CrtcId> {
-        let outputs = self.outputs.borrow();
-        let Some(output_info) = outputs.get(&output.id()) else {
-            error!("Unknown output {}", output.id());
-            return None;
-        };
-        for crtc_id in &output_info.crtcs {
-            if let Some(crtc_info) = self.crtcs.borrow().get(crtc_id) {
-                if crtc_info.outputs.is_empty()
-                    && crtc_info.possible.contains(&output.id())
-                    && crtc_info.rotations.contains(output.randr_rotation())
-                {
-                    return Some(*crtc_id);
-                }
-            }
-        }
-        error!("Failed to get empty CRTC for output {}", output.id());
-        None
     }
 
     fn disable_crtc(&self, crtc: CrtcId) -> Result<SetConfig, ReplyError> {
