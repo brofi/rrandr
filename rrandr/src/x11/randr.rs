@@ -65,7 +65,7 @@ pub struct Randr {
     outputs: RefCell<HashMap<OutputId, OutputInfo>>,
     modes: RefCell<HashMap<ModeId, ModeInfo>>,
     transforms: RefCell<HashMap<CrtcId, Transform>>,
-    edids: HashMap<OutputId, Option<Edid>>,
+    edids: RefCell<HashMap<OutputId, Option<Edid>>>,
 }
 
 impl Default for Randr {
@@ -127,7 +127,7 @@ impl Randr {
             outputs: RefCell::new(outputs),
             modes: RefCell::new(modes),
             transforms: RefCell::new(transforms),
-            edids,
+            edids: RefCell::new(edids),
         }
     }
 
@@ -254,6 +254,12 @@ impl Randr {
             .reply()
             .expect("should get output info reply");
 
+        if new_output_info.connection == Connection::CONNECTED {
+            self.edids.borrow_mut().insert(output, get_edid(&self.conn, output).ok());
+        } else {
+            self.edids.borrow_mut().remove(&output);
+        }
+
         let new_crtc = new_output_info.crtc;
         let old_crtc = self.outputs.borrow_mut().insert(output, new_output_info).map_or_else(
             || {
@@ -326,6 +332,7 @@ impl Randr {
             }
             let product_name = self
                 .edids
+                .borrow()
                 .get(id)
                 .and_then(|e| e.as_ref().map(|edid| get_monitor_name(edid)))
                 .unwrap_or_default();
