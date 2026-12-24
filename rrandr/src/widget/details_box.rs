@@ -180,7 +180,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
 
-            if major_version() >= 4 && minor_version() >= 17 && micro_version() >= 2 {
+            if (major_version(), minor_version(), micro_version()) >= (4, 17, 2) {
                 self.fb_details.set_halign(Align::Start);
             } else {
                 self.fb_details.set_halign(Align::Fill);
