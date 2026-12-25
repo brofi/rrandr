@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::auto::Auto;
 use crate::data::color::Color;
 use crate::data::enums::Weight;
+use crate::de::{finite_non_neg_f32, finite_non_neg_f64};
 use crate::MarkdownTable;
 
 #[derive(Clone, Deserialize, Serialize, MarkdownTable)]
@@ -12,6 +13,7 @@ use crate::MarkdownTable;
 /// Identify popup configuration
 pub struct Popup {
     /// Resolution to popup size ratio
+    #[serde(deserialize_with = "finite_non_neg_f64")]
     pub ratio: f64,
     /// Padding in mm
     pub padding: u16,
@@ -20,6 +22,7 @@ pub struct Popup {
     /// Border width in mm
     pub border_width: u16,
     /// Time in seconds the identify popup stays on screen
+    #[serde(deserialize_with = "finite_non_neg_f32")]
     pub timeout: f32,
     #[table]
     pub font: Font,

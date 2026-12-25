@@ -4,6 +4,8 @@ use std::marker::PhantomData;
 use serde::de::{self, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::de::validate_finite_non_neg_f64;
+
 #[derive(Clone, Copy)]
 pub enum Auto<T> {
     Auto,
@@ -112,7 +114,11 @@ impl<'de> Visitor<'de> for FloatAutoVisitor {
         }
     }
 
-    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> { Ok(Auto::Value(v as f64)) }
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+        validate_finite_non_neg_f64(v as f64).map(Auto::Value)
+    }
 
-    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> { Ok(Auto::Value(v)) }
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+        validate_finite_non_neg_f64(v).map(Auto::Value)
+    }
 }

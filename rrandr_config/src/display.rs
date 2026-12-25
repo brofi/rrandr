@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::auto::Auto;
 use crate::data::color::Color;
 use crate::data::enums::{BorderStyle, Weight};
+use crate::de::finite_non_neg_f64;
 use crate::MarkdownTable;
 
 #[derive(Clone, Deserialize, Serialize, MarkdownTable)]
@@ -20,14 +21,17 @@ pub struct Display {
     /// Move distance when moving an output via keybindings
     pub pos_move_dist: i16,
     /// Thickness of the output outline in px
+    #[serde(deserialize_with = "finite_non_neg_f64")]
     pub output_line_width: f64,
     /// Style of the output outline
     pub output_line_style: BorderStyle,
     /// Thickness of the selection outline in px
+    #[serde(deserialize_with = "finite_non_neg_f64")]
     pub selection_line_width: f64,
     /// Style of the selection outline
     pub selection_line_style: BorderStyle,
     /// Thickness of the screen outline in px
+    #[serde(deserialize_with = "finite_non_neg_f64")]
     pub screen_line_width: f64,
     /// Style of the screen outline
     pub screen_line_style: BorderStyle,

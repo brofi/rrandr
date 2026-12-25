@@ -1,4 +1,5 @@
 pub mod data;
+mod de;
 pub mod display;
 pub mod popup;
 
