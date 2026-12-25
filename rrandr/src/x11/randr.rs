@@ -65,7 +65,7 @@ pub struct Randr {
     outputs: RefCell<HashMap<OutputId, OutputInfo>>,
     modes: RefCell<HashMap<ModeId, ModeInfo>>,
     transforms: RefCell<HashMap<CrtcId, Transform>>,
-    edids: RefCell<HashMap<OutputId, Option<Edid>>>,
+    edids: RefCell<HashMap<OutputId, Edid>>,
 }
 
 impl Default for Randr {
@@ -109,13 +109,16 @@ impl Randr {
         let modes: HashMap<ModeId, ModeInfo> = res.modes.iter().map(|m| (m.id, *m)).collect();
         let transforms = get_transforms(transforms).expect("reply for transforms");
 
-        let edids: HashMap<OutputId, Option<Edid>> =
-            res.outputs.iter().map(|&o| (o, get_edid(&conn, o).ok())).collect();
+        let edids: HashMap<OutputId, Edid> = res
+            .outputs
+            .iter()
+            .filter_map(|&o| get_edid(&conn, o).ok().map(|edid| (o, edid)))
+            .collect();
 
         #[cfg(debug_assertions)]
-        log_crtcs(&crtcs, &modes, &transforms);
+        log_crtcs(&crtcs, &modes, &transforms, &edids);
         #[cfg(debug_assertions)]
-        log_outputs(&outputs, &modes);
+        log_outputs(&outputs, &modes, &edids);
 
         Self {
             conn,
@@ -230,17 +233,12 @@ impl Randr {
             window, output, crtc, mode, connection: conn, subpixel_order: subp, ..
         } = data.as_oc();
 
-        debug!("OutputChangeNotify for output: {output}");
-
         if self.root != window {
             warn!("Unknown window");
             return;
         }
 
-        debug!("CRTC: {crtc}");
-        debug!("Mode: {mode}");
-        debug!("Connection: {conn:#?}");
-        debug!("Subpixel order: {subp:#?}");
+        let prev_label = self.output_label(output);
 
         // Update modes (there can be new and/or deleted modes)
         let res = get_screen_resources_current(&self.conn, self.root)
@@ -255,15 +253,30 @@ impl Randr {
             .expect("should get output info reply");
 
         if new_output_info.connection == Connection::CONNECTED {
-            self.edids.borrow_mut().insert(output, get_edid(&self.conn, output).ok());
+            if let Ok(edid) = get_edid(&self.conn, output) {
+                self.edids.borrow_mut().insert(output, edid);
+            } else {
+                self.edids.borrow_mut().remove(&output);
+            }
         } else {
             self.edids.borrow_mut().remove(&output);
         }
 
+        let label = if new_output_info.connection == Connection::CONNECTED {
+            self.output_label(output)
+        } else {
+            prev_label
+        };
+        debug!("OutputChangeNotify for output: {label}");
+        debug!("CRTC: {crtc}");
+        debug!("Mode: {mode}");
+        debug!("Connection: {conn:#?}");
+        debug!("Subpixel order: {subp:#?}");
+
         let new_crtc = new_output_info.crtc;
         let old_crtc = self.outputs.borrow_mut().insert(output, new_output_info).map_or_else(
             || {
-                debug!("New output found: {output}");
+                debug!("New output found: {label}");
                 0
             },
             |o| o.crtc,
@@ -313,7 +326,7 @@ impl Randr {
                 if let Some(mode_info) = self.modes.borrow().get(mode_id) {
                     modes.append(&Mode::from(*mode_info));
                 } else {
-                    error!("Couldn't find mode {mode_id} for output {id}");
+                    error!("Couldn't find mode {mode_id} for output {}", self.output_label(*id));
                 }
             }
             let mut rotation = RRotation::ROTATE0;
@@ -330,12 +343,7 @@ impl Randr {
                 scale =
                     [f64::from(Fixed(transform.matrix11)), f64::from(Fixed(transform.matrix22))];
             }
-            let product_name = self
-                .edids
-                .borrow()
-                .get(id)
-                .and_then(|e| e.as_ref().map(|edid| get_monitor_name(edid)))
-                .unwrap_or_default();
+            let product_name = self.edids.borrow().get(id).and_then(|edid| get_product_name(edid));
             outputs.append(&Output::new(
                 *id,
                 String::from_utf8_lossy(&output_info.name).into_owned(),
@@ -382,7 +390,7 @@ impl Randr {
         // Disable outputs
         for output in outputs.iter::<Output>().map(Result::unwrap) {
             let Some(crtc_id) = output_info.get(&output.id()).map(|o| &o.crtc) else {
-                error!("Unknown output {}", output.id());
+                error!("Unknown output {}", self.output_label(output.id()));
                 return false;
             };
 
@@ -447,7 +455,7 @@ impl Randr {
         // Update outputs
         for output in outputs.iter::<Output>().map(Result::unwrap).filter(Output::enabled) {
             let Some(oi) = output_info.get(&output.id()) else {
-                error!("Unknown output {}", output.id());
+                error!("Unknown output {}", self.output_label(output.id()));
                 return false;
             };
             let mut crtc_id = oi.crtc;
@@ -472,7 +480,10 @@ impl Randr {
                     }
                 }
                 if crtc_id == 0 {
-                    error!("Failed to get empty CRTC for output {}", output.id());
+                    error!(
+                        "Failed to get empty CRTC for output {}",
+                        self.output_label(output.id())
+                    );
                     return false;
                 }
             }
@@ -611,7 +622,7 @@ impl Randr {
         if !outputs.is_empty() && mode > 0 {
             if let Some(output_info) = self.outputs.borrow().get(&outputs[0]) {
                 if !crtc_info.possible.contains(&outputs[0]) || !output_info.crtcs.contains(&crtc) {
-                    error!("Cannot attach output {} to CRTC {crtc}", outputs[0]);
+                    error!("Cannot attach output {} to CRTC {crtc}", self.output_label(outputs[0]));
                     return Ok(SetConfig::FAILED);
                 }
                 if !crtc_info.rotations.contains(rotation) {
@@ -619,11 +630,11 @@ impl Randr {
                     return Ok(SetConfig::FAILED);
                 }
                 if !output_info.modes.contains(&mode) {
-                    error!("Mode {mode} not valid for output {}", outputs[0]);
+                    error!("Mode {mode} not valid for output {}", self.output_label(outputs[0]));
                     return Ok(SetConfig::FAILED);
                 }
             } else {
-                error!("Unknown output: {}", outputs[0]);
+                error!("Unknown output: {}", self.output_label(outputs[0]));
                 return Ok(SetConfig::FAILED);
             }
         }
@@ -632,8 +643,12 @@ impl Randr {
             debug!("Disabling crtc {crtc}");
         } else {
             debug!(
-                "Attaching output {} to CTRC {} at position +{}+{} with mode {}",
-                outputs[0], crtc, x, y, mode
+                "Attaching output {} to CRTC {} at position +{}+{} with mode {}",
+                self.output_label(outputs[0]),
+                crtc,
+                x,
+                y,
+                mode
             );
         }
 
@@ -725,6 +740,8 @@ impl Randr {
             }
         }
     }
+
+    fn output_label(&self, id: OutputId) -> String { output_label(id, &self.edids.borrow()) }
 }
 
 pub fn check() -> Result<(), Box<dyn Error>> {
@@ -775,7 +792,7 @@ fn get_edid(conn: &RustConnection, output: OutputId) -> Result<Edid, Box<dyn Err
         .data)
 }
 
-fn get_monitor_name(edid: &[u8]) -> Option<String> {
+fn get_product_name(edid: &[u8]) -> Option<String> {
     if edid.len() >= 128 {
         let version = edid[0x12];
         let revision = edid[0x13];
@@ -866,6 +883,7 @@ fn log_crtcs(
     crtcs: &HashMap<CrtcId, CrtcInfo>,
     modes: &HashMap<ModeId, ModeInfo>,
     transforms: &HashMap<CrtcId, Transform>,
+    edids: &HashMap<OutputId, Edid>,
 ) {
     for (crtc_id, crtc) in crtcs {
         debug!("{:-^40}", format!(" CRTC {crtc_id} "));
@@ -875,9 +893,11 @@ fn log_crtcs(
         if let Some(m) = modes.get(&crtc.mode) {
             debug!("Mode:      {}: {}", crtc.mode, Mode::from(*m));
         }
-        debug!("Outputs:   {:?}", crtc.outputs);
+        let outputs: Vec<_> = crtc.outputs.iter().map(|&id| output_label(id, edids)).collect();
+        debug!("Outputs:   [{}]", outputs.join(", "));
         debug!("Rot:       {:#?}", crtc.rotation);
-        debug!("Possible:  {:?}", crtc.possible);
+        let possible: Vec<_> = crtc.possible.iter().map(|&id| output_label(id, edids)).collect();
+        debug!("Possible:  [{}]", possible.join(", "));
         log_transform(&transforms[crtc_id]);
     }
 }
@@ -903,10 +923,14 @@ fn log_transform(transform: &Transform) {
 
 #[cfg(debug_assertions)]
 #[allow(clippy::use_debug)]
-fn log_outputs(outputs: &HashMap<OutputId, OutputInfo>, modes: &HashMap<ModeId, ModeInfo>) {
+fn log_outputs(
+    outputs: &HashMap<OutputId, OutputInfo>,
+    modes: &HashMap<ModeId, ModeInfo>,
+    edids: &HashMap<OutputId, Edid>,
+) {
     for (output_id, output) in outputs {
         if output.connection == Connection::CONNECTED {
-            debug!("{:-^40}", format!(" Output {} ", output_id));
+            debug!("{:-^40}", format!(" Output {} ", output_label(*output_id, edids)));
             debug!("XID:   {output_id}");
             debug!("Name:  {}", String::from_utf8_lossy(&output.name));
             debug!("CRTC:  {}", output.crtc);
@@ -926,6 +950,13 @@ fn log_outputs(outputs: &HashMap<OutputId, OutputInfo>, modes: &HashMap<ModeId, 
             }
             debug!("Clones: {:?}", output.clones);
         }
+    }
+}
+
+fn output_label(id: OutputId, edids: &HashMap<OutputId, Edid>) -> String {
+    match edids.get(&id).and_then(|edid| get_product_name(edid)) {
+        Some(name) => format!("{id} ({name})"),
+        None => id.to_string(),
     }
 }
 
