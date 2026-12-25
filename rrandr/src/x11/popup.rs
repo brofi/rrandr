@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::CString;
-use std::ptr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use std::{ptr, thread};
 
 use cairo::{XCBDrawable, XCBSurface, XCBVisualType};
 use config::Config;
@@ -11,7 +11,7 @@ use gio::spawn_blocking;
 use glib::{clone, spawn_future_local};
 use gtk::prelude::WidgetExt;
 use gtk::{gio, glib, Button};
-use log::{error, warn};
+use log::error;
 use x11rb::connection::Connection as XConnection;
 use x11rb::errors::ReplyOrIdError;
 use x11rb::protocol::randr::{
@@ -173,12 +173,7 @@ fn create_popup_windows(
 }
 
 pub fn show_popup_windows(cfg: &Config, btn: &Button) {
-    let show_secs = cfg.popup.timeout;
-    if show_secs < 0. {
-        warn!("Negative show duration: {}", show_secs);
-        return;
-    }
-
+    let timeout = Duration::from_secs_f32(cfg.popup.timeout);
     spawn_future_local(clone!(
         #[strong]
         cfg,
@@ -203,7 +198,7 @@ pub fn show_popup_windows(cfg: &Config, btn: &Button) {
                                     #[strong]
                                     conn,
                                     move || -> Result<(), Box<dyn Error + Send + Sync>> {
-                                        run_event_loop(show_secs, &conn)
+                                        run_event_loop(timeout, &conn)
                                     }
                                 ))
                                 .await
@@ -237,20 +232,17 @@ pub fn show_popup_windows(cfg: &Config, btn: &Button) {
     ));
 }
 
-fn run_event_loop(secs: f32, conn: &XCBConnection) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let now = Instant::now();
-    let secs = Duration::from_secs_f32(secs);
-    while now.elapsed() < secs {
+fn run_event_loop(
+    timeout: Duration,
+    conn: &XCBConnection,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let start = Instant::now();
+    while let Some(remaining) = timeout.checked_sub(start.elapsed()).filter(|d| !d.is_zero()) {
         match conn.poll_for_event()? {
-            Some(Event::ButtonPress(e)) => {
-                if e.detail == 1 {
-                    break;
-                }
-            }
-            Some(Event::Error(e)) => {
-                return Err(x_error_to_string(&e).into());
-            }
-            _ => (),
+            Some(Event::ButtonPress(e)) if e.detail == 1 => break,
+            Some(Event::Error(e)) => return Err(x_error_to_string(&e).into()),
+            Some(_) => (),
+            None => thread::sleep(Duration::from_millis(16).min(remaining)),
         }
     }
     Ok(())
