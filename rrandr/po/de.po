@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rrandr 0.2.0\n"
 "Report-Msgid-Bugs-To: https://github.com/brofi/rrandr/issues\n"
-"POT-Creation-Date: 2026-03-02 22:26+0100\n"
-"PO-Revision-Date: 2026-03-02 22:45+0100\n"
+"POT-Creation-Date: 2026-12-26 15:15+0100\n"
+"PO-Revision-Date: 2026-12-26 15:26+0100\n"
 "Last-Translator: Andreas Becker <brofi.archlinux@gmail.com>\n"
 "Language-Team: German\n"
 "Language: de\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"X-Generator: Poedit 3.8\n"
+"X-Generator: Poedit 3.10\n"
 
 #: src/data/mode.rs:77
 msgid "Hz"
@@ -30,17 +30,14 @@ msgstr "RRandR"
 msgid "Display Settings"
 msgstr "Anzeigeeinstellungen"
 
-#: src/res/rrandr.desktop.in:6 src/window.rs:413
+#: src/res/rrandr.desktop.in:6 src/window.rs:427
 msgid "A graphical interface to the RandR X Window System extension"
-msgstr ""
-"Eine grafische Schnittstelle zur RandR Erweiterung des X Window Systems"
+msgstr "Eine grafische Schnittstelle zur RandR Erweiterung des X Window Systems"
 
 #. Translators: Keep semicolons and end with semicolon
 #: src/res/rrandr.desktop.in:13
 msgid "settings;configuration;display;screen;monitor;resolution;refresh rate;"
-msgstr ""
-"Einstellungen;Konfiguration;Anzeige;Bildschirm;Monitor;Auflösung;"
-"Bildwiederholfrequenz;"
+msgstr "Einstellungen;Konfiguration;Anzeige;Bildschirm;Monitor;Auflösung;Bildwiederholfrequenz;"
 
 #: src/res/shortcuts.ui:11
 msgid "General"
@@ -63,8 +60,8 @@ msgid "Close window"
 msgstr "Fenster schließen"
 
 #: src/res/shortcuts.ui:38
-msgid "Close application"
-msgstr "Anwendung schließen"
+msgid "Toggle disabled output view"
+msgstr "Ansicht deaktivierter Bildschirme umschalten"
 
 #: src/res/shortcuts.ui:44
 msgid "Show shortcuts"
@@ -74,9 +71,9 @@ msgstr "Tastenkombination anzeigen"
 msgid "Copy xrandr command"
 msgstr "Xrandr Befehl kopieren"
 
-#: src/res/shortcuts.ui:51 src/res/shortcuts.ui:93
-msgid "Double-click"
-msgstr "Doppelklick"
+#: src/res/shortcuts.ui:51
+msgid "Double-click command"
+msgstr "Befehl doppelklicken"
 
 #: src/res/shortcuts.ui:59
 msgid "Enabled output view"
@@ -106,6 +103,10 @@ msgstr "Ausgewählten Bildschirm deaktivieren"
 msgid "Set as primary"
 msgstr "Als primären Bildschirm festlegen"
 
+#: src/res/shortcuts.ui:93
+msgid "Double-click"
+msgstr "Doppelklick"
+
 #: src/res/shortcuts.ui:99
 msgid "Next mode"
 msgstr "Nächster Modus"
@@ -129,10 +130,6 @@ msgstr "Ansicht deaktivierter Bildschirme"
 #: src/res/shortcuts.ui:118
 msgid "Enable selected output"
 msgstr "Ausgewählten Bildschirm aktivieren"
-
-#: src/res/shortcuts.ui:124
-msgid "Toggle view"
-msgstr "Ansicht umschalten"
 
 #: src/res/window.ui:71
 msgid "Copied"
@@ -171,7 +168,7 @@ msgid "_Reset"
 msgstr "_Verwerfen"
 
 #: src/widget/details_box.rs:98 src/widget/details_box.rs:151
-#: src/widget/details_box.rs:442
+#: src/widget/details_box.rs:446
 msgid "Advanced"
 msgstr "Erweitert"
 
@@ -220,38 +217,38 @@ msgid "Both"
 msgstr "Beides"
 
 #. Output status
-#: src/widget/details_box.rs:188
+#: src/widget/details_box.rs:192
 msgid "Enabled"
 msgstr "Aktiv"
 
 #. Output mode consisting of resolution and refresh rate
-#: src/widget/details_box.rs:194
+#: src/widget/details_box.rs:198
 msgid "Mode"
 msgstr "Modus"
 
 #. Output position consisting of X and Y coordinate
-#: src/widget/details_box.rs:200
+#: src/widget/details_box.rs:204
 msgid "Position"
 msgstr "Position"
 
 #. Primary output status
-#: src/widget/details_box.rs:206
+#: src/widget/details_box.rs:210
 msgid "Primary"
 msgstr "Primär"
 
-#: src/widget/details_box.rs:211
+#: src/widget/details_box.rs:215
 msgid "Rotate"
 msgstr "Rotieren"
 
-#: src/widget/details_box.rs:216
+#: src/widget/details_box.rs:220
 msgid "Reflect"
 msgstr "Spiegeln"
 
-#: src/widget/details_box.rs:221
+#: src/widget/details_box.rs:225
 msgid "Scale"
 msgstr "Skalieren"
 
-#: src/widget/details_box.rs:442
+#: src/widget/details_box.rs:446
 msgid "Basic"
 msgstr "Kompakt"
 
@@ -275,60 +272,60 @@ msgstr "Horizontale Position"
 msgid "Vertical position"
 msgstr "Vertikale Position"
 
-#: src/window.rs:156 src/window.rs:435
+#: src/window.rs:156 src/window.rs:449
 msgid "Hide xrandr command"
 msgstr "Xrandr Befehl verbergen"
 
-#: src/window.rs:158 src/window.rs:437
+#: src/window.rs:158 src/window.rs:451
 msgid "Show xrandr command"
 msgstr "Xrandr Befehl anzeigen"
 
-#: src/window.rs:319
+#: src/window.rs:333
 msgid "Confirm changes"
 msgstr "Änderungen bestätigen"
 
-#: src/window.rs:320
+#: src/window.rs:334
 msgid "Keep changes?"
 msgstr "Änderungen behalten?"
 
-#: src/window.rs:321
+#: src/window.rs:335
 msgid "_Keep"
 msgstr "_Behalten"
 
-#: src/window.rs:321
+#: src/window.rs:335
 msgid "_Revert"
 msgstr "_Zurücksetzen"
 
-#: src/window.rs:322
+#: src/window.rs:336
 msgid "Keep changes"
 msgstr "Änderungen behalten"
 
-#: src/window.rs:322
+#: src/window.rs:336
 msgid "Revert changes"
 msgstr "Änderungen zurücksetzen"
 
 #. Translators: '{}' gets replaced with the number of seconds left.
-#: src/window.rs:331 src/window.rs:349
+#: src/window.rs:345 src/window.rs:363
 #, rust-format
 msgid "Reverting in {} second"
 msgid_plural "Reverting in {} seconds"
 msgstr[0] "Zurücksetzen in {} Sekunde"
 msgstr[1] "Zurücksetzen in {} Sekunden"
 
-#: src/window.rs:385 src/window.rs:386
+#: src/window.rs:399 src/window.rs:400
 msgid "Failure"
 msgstr "Fehler"
 
-#: src/window.rs:387
+#: src/window.rs:401
 msgid "Changes have been reverted."
 msgstr "Änderungen wurden zurückgesetzt."
 
-#: src/window.rs:414
+#: src/window.rs:428
 msgid "Repository"
 msgstr "Projektarchiv"
 
 #. Translators: Add your name and email address to the translation (one translator
 #. per line).
-#: src/window.rs:421
+#: src/window.rs:435
 msgid "translator-credits"
 msgstr "Andreas Becker <brofi.archlinux@gmail.com>"

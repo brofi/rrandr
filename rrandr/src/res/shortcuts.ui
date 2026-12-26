@@ -30,13 +30,13 @@
             <child>
               <object class="GtkShortcutsShortcut">
                 <property name="title" translatable="yes">Close window</property>
-                <property name="accelerator">&lt;ctrl&gt;W</property>
+                <property name="accelerator">&lt;Ctrl&gt;Q &lt;Ctrl&gt;W</property>
               </object>
             </child>
             <child>
               <object class="GtkShortcutsShortcut">
-                <property name="title" translatable="yes">Close application</property>
-                <property name="action-name">window.close</property>
+                <property name="title" translatable="yes">Toggle disabled output view</property>
+                <property name="accelerator">F9</property>
               </object>
             </child>
             <child>
@@ -48,7 +48,7 @@
             <child>
               <object class="GtkShortcutsShortcut">
                 <property name="title" translatable="yes">Copy xrandr command</property>
-                <property name="subtitle" translatable="yes">Double-click</property>
+                <property name="subtitle" translatable="yes">Double-click command</property>
                 <property name="shortcut-type">gesture</property>
               </object>
             </child>
@@ -117,12 +117,6 @@
               <object class="GtkShortcutsShortcut">
                 <property name="title" translatable="yes">Enable selected output</property>
                 <property name="accelerator">Delete</property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkShortcutsShortcut">
-                <property name="title" translatable="yes">Toggle view</property>
-                <property name="accelerator">F9</property>
               </object>
             </child>
           </object>
