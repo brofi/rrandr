@@ -7,7 +7,7 @@ mod imp {
 
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
-    use glib::{derived_properties, object_subclass, GString, Properties};
+    use glib::{clone, derived_properties, object_subclass, GString, Properties};
     use gtk::prelude::{BoxExt, FlowBoxChildExt, ObjectExt, WidgetExt};
     use gtk::subclass::flow_box_child::FlowBoxChildImpl;
     use gtk::subclass::prelude::DerivedObjectProperties;
@@ -61,6 +61,18 @@ mod imp {
             obj.set_visible(false);
             self.hbox.append(&self.label);
             obj.set_child(Some(&self.hbox));
+
+            let gesture_click = GestureClick::new();
+            gesture_click.connect_released(clone!(
+                #[weak(rename_to = label)]
+                self.label,
+                move |_, _, _, _| {
+                    if let Some(target) = label.mnemonic_widget() {
+                        let _ = target.activate();
+                    }
+                }
+            ));
+            self.label.add_controller(gesture_click);
         }
     }
     impl WidgetImpl for DetailsChild {}
@@ -82,24 +94,16 @@ mod imp {
                 return;
             }
 
-            if let Some(control) = self.control.borrow_mut().take() {
-                control.unparent();
+            if let Some(old) = self.control.take() {
+                self.hbox.remove(&old);
             }
+            self.label.set_mnemonic_widget(None::<&Widget>);
 
             if let Some(w) = widget {
-                let mut control = Some(w.clone());
-                if w.is::<Box>() {
-                    control = w.first_child().or(control);
-                }
-                self.label.set_mnemonic_widget(control.as_ref());
-                let gesture_click = GestureClick::new();
-                gesture_click.connect_released({
-                    let control = control.clone().expect("has control widget");
-                    move |_, _, _, _| _ = control.activate()
-                });
-                self.label.add_controller(gesture_click);
+                let child = if w.is::<Box>() { w.first_child() } else { None };
+                self.label.set_mnemonic_widget(Some(child.as_ref().unwrap_or(w)));
                 self.hbox.append(w);
-                self.control.replace(control);
+                self.control.replace(Some(w.clone()));
             }
         }
     }
