@@ -9,7 +9,7 @@ mod imp {
     use glib::{derived_properties, object_subclass, GString, Properties};
     use gtk::prelude::{BoxExt, ObjectExt, WidgetExt};
     use gtk::subclass::prelude::{DerivedObjectProperties, ObjectSubclassExt};
-    use gtk::subclass::widget::{WidgetClassExt, WidgetImpl};
+    use gtk::subclass::widget::{WidgetClassExt, WidgetImpl, WidgetImplExt};
     use gtk::{
         glib, AccessibleRole, Align, BinLayout, Box, IconLookupFlags, IconTheme, Image, Label,
         Orientation, Widget,
@@ -68,7 +68,6 @@ mod imp {
             self.parent_constructed();
             let obj = self.obj();
             obj.set_hexpand(false);
-            self.label.set_mnemonic_widget(obj.parent().as_ref());
             self.hbox.append(&self.image);
             self.hbox.append(&self.label);
             self.hbox.set_parent(&*obj);
@@ -77,7 +76,17 @@ mod imp {
         fn dispose(&self) { self.hbox.unparent(); }
     }
 
-    impl WidgetImpl for IconText {}
+    impl WidgetImpl for IconText {
+        fn root(&self) {
+            self.parent_root();
+            self.label.set_mnemonic_widget(self.obj().parent().as_ref());
+        }
+
+        fn unroot(&self) {
+            self.label.set_mnemonic_widget(None::<&Widget>);
+            self.parent_unroot();
+        }
+    }
 
     impl IconText {
         fn label(&self) -> GString { self.label.text() }
