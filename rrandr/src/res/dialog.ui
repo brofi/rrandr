@@ -6,7 +6,6 @@
     <property name="resizable">false</property>
     <property name="destroy-with-parent">true</property>
     <property name="modal">true</property>
-    <property name="hide-on-close">true</property>
     <property name="child">
       <object class="GtkBox">
         <property name="orientation">vertical</property>

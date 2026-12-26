@@ -353,7 +353,7 @@ mod imp {
                     let countdown = spawn_future_local(clone!(
                         #[weak(rename_to = window)]
                         self,
-                        #[strong]
+                        #[weak]
                         dialog,
                         async move {
                             for i in (1..=timeout).rev() {
