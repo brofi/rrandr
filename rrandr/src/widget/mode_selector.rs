@@ -77,13 +77,11 @@ mod imp {
         fn signals() -> &'static [Signal] {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
-                vec![
-                    Signal::builder("activate")
-                        .run_first()
-                        .action()
-                        .class_handler(activate)
-                        .build(),
-                ]
+                vec![Signal::builder("activate")
+                    .run_first()
+                    .action()
+                    .class_handler(activate)
+                    .build()]
             })
         }
 
@@ -340,6 +338,7 @@ mod imp {
             label.set_tooltip_text(Some(&format!("{:#?}", mode.flags() & mark_flags)));
         } else {
             label.set_text(&text);
+            label.set_tooltip_text(None);
         }
     }
 
