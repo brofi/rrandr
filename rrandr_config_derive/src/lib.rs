@@ -68,12 +68,9 @@ fn is_skip(field: &Field) -> bool {
     for attr in &field.attrs {
         if attr.path().is_ident("serde") {
             let _ = attr.parse_nested_meta(|meta| {
-                if meta.path.is_ident("skip") {
-                    skip = true;
-                }
+                skip |= meta.path.is_ident("skip");
                 Ok(())
             });
-            break;
         }
     }
     skip
