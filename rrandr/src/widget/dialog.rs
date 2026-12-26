@@ -8,6 +8,7 @@ use gtk::{
 
 mod imp {
     use std::cell::RefCell;
+    use std::iter::successors;
     use std::sync::OnceLock;
 
     use gdk::{Key, ModifierType};
@@ -30,7 +31,7 @@ mod imp {
     use gtk::subclass::window::WindowImpl;
     use gtk::{
         gdk, glib, Align, Box, Button, CompositeTemplate, EventControllerKey, Label, StringList,
-        StringObject, TemplateChild, Window,
+        TemplateChild, Window,
     };
 
     #[derive(CompositeTemplate, Properties, Default)]
@@ -47,7 +48,7 @@ mod imp {
         buttons: TemplateChild<Box>,
         #[property(set = Self::set_actions, construct, nullable)]
         actions: RefCell<Option<StringList>>,
-        #[property(set, construct, nullable)]
+        #[property(set = Self::set_tooltips, construct, nullable)]
         tooltips: RefCell<Option<StringList>>,
     }
 
@@ -104,24 +105,28 @@ mod imp {
 
         fn set_message(&self, text: &str) { self.message.set_label(text) }
 
+        fn set_tooltips(&self, tooltips: Option<&StringList>) {
+            self.tooltips.replace(tooltips.cloned());
+            if self.actions.borrow().is_none() {
+                return;
+            }
+
+            for (i, btn) in
+                (0..).zip(successors(self.buttons.first_child(), WidgetExt::next_sibling))
+            {
+                btn.set_tooltip_text(self.tooltip_at(i).as_deref());
+            }
+        }
+
         fn set_actions(&self, actions: Option<&StringList>) {
             while let Some(button) = self.buttons.first_child() {
                 button.unparent();
             }
             if let Some(actions) = actions {
                 for i in 0..actions.n_items() {
-                    let tooltip = self.tooltips.borrow().as_ref().map_or(String::new(), |t| {
-                        t.item(i)
-                            .and_downcast::<StringObject>()
-                            .map_or(String::new(), |s| s.string().to_string())
-                    });
-                    let action = actions
-                        .item(i)
-                        .and_downcast::<StringObject>()
-                        .unwrap()
-                        .string()
-                        .to_string();
-                    let btn = Self::create_action_button(&action, &tooltip);
+                    let tooltip = self.tooltip_at(i);
+                    let action = actions.string(i).unwrap();
+                    let btn = Self::create_action_button(&action, tooltip.as_deref());
                     self.buttons.append(&btn);
                     btn.connect_clicked(clone!(
                         #[weak(rename_to = dialog)]
@@ -133,7 +138,7 @@ mod imp {
                     ));
                 }
             } else {
-                let btn = Self::create_action_button(&gettext("_Close"), "");
+                let btn = Self::create_action_button(&gettext("_Close"), None);
                 self.buttons.append(&btn);
                 btn.connect_clicked(clone!(
                     #[weak(rename_to = dialog)]
@@ -144,14 +149,19 @@ mod imp {
             self.actions.replace(actions.cloned());
         }
 
-        fn create_action_button(label: &str, tooltip: &str) -> Button {
-            Button::builder()
+        fn create_action_button(label: &str, tooltip: Option<&str>) -> Button {
+            let btn = Button::builder()
                 .label(label)
                 .use_underline(true)
                 .valign(Align::Baseline)
                 .hexpand(true)
-                .tooltip_text(tooltip)
-                .build()
+                .build();
+            btn.set_tooltip_text(tooltip);
+            btn
+        }
+
+        fn tooltip_at(&self, i: u32) -> Option<GString> {
+            self.tooltips.borrow().as_ref()?.string(i).filter(|s| !s.is_empty())
         }
     }
 }
