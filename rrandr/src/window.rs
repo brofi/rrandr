@@ -117,8 +117,6 @@ mod imp {
             self.set_screen_max_size();
             self.set_outputs();
 
-            self.hsep.set_visible(!self.config.borrow().show_xrandr);
-
             // Remove focusable from automatically added FlowBoxChild
             let mut child = self.actions.first_child();
             while let Some(c) = child {
@@ -159,6 +157,7 @@ mod imp {
                     gettext("Show xrandr command")
                 } + "\u{2026}"),
             ));
+            self.update_hsep();
 
             self.setup_randr_notify();
         }
@@ -219,7 +218,7 @@ mod imp {
                     self.details.set_output(Some(o));
                 } else {
                     self.details.set_output(None::<Output>);
-                    self.hsep.set_visible(!self.tb_show_xrandr.is_active());
+                    self.update_hsep();
                 }
             }
             self.enabled_area.set_outputs(&enabled);
@@ -295,7 +294,7 @@ mod imp {
             self.disabled_area.deselect();
             self.disabled_area.queue_draw();
             self.details.set_output(Some(output));
-            self.hsep.set_visible(true);
+            self.update_hsep();
         }
 
         #[template_callback]
@@ -303,7 +302,7 @@ mod imp {
             self.disabled_area.deselect();
             self.disabled_area.queue_draw();
             self.details.set_output(None::<Output>);
-            self.hsep.set_visible(!self.tb_show_xrandr.is_active());
+            self.update_hsep();
         }
 
         #[template_callback]
@@ -311,7 +310,7 @@ mod imp {
             self.enabled_area.deselect();
             self.enabled_area.queue_draw();
             self.details.set_output(Some(output));
-            self.hsep.set_visible(true);
+            self.update_hsep();
         }
 
         #[template_callback]
@@ -319,7 +318,7 @@ mod imp {
             self.enabled_area.deselect();
             self.enabled_area.queue_draw();
             self.details.set_output(None::<Output>);
-            self.hsep.set_visible(!self.tb_show_xrandr.is_active());
+            self.update_hsep();
         }
 
         pub(super) fn apply(&self) {
@@ -444,7 +443,7 @@ mod imp {
         #[template_callback]
         fn on_show_xrandr_toggled(&self, tb: &ToggleButton) {
             self.xrandr_container.set_visible(tb.is_active());
-            self.hsep.set_visible(self.details.output().is_some());
+            self.update_hsep();
             self.tb_show_xrandr.set_tooltip_text(Some(
                 &(if tb.is_active() {
                     gettext("Hide xrandr command")
@@ -481,6 +480,11 @@ mod imp {
                 ),
             );
             self.copy_overlay_sid.replace(Some(sid));
+        }
+
+        fn update_hsep(&self) {
+            self.hsep
+                .set_visible(self.details.output().is_some() || !self.tb_show_xrandr.is_active());
         }
 
         fn get_outputs(&self) -> Outputs {
