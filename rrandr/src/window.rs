@@ -216,6 +216,9 @@ mod imp {
                         self.enabled_area.select(&o);
                     }
                     self.details.set_output(Some(o));
+                } else {
+                    self.details.set_output(None::<Output>);
+                    self.hsep.set_visible(!self.tb_show_xrandr.is_active());
                 }
             }
             self.enabled_area.set_outputs(&enabled);
