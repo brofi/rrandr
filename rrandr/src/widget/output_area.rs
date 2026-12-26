@@ -47,7 +47,7 @@ mod imp {
         pub(super) screen_max_width: Cell<u16>,
         pub(super) screen_max_height: Cell<u16>,
         pub(super) selected_output: RefCell<Option<Output>>,
-        grab_offset: Cell<[f64; 2]>,
+        grab_offset: Cell<Option<[f64; 2]>>,
         scale: Cell<f64>,
         translate: Cell<[i16; 2]>,
         bounds: RefCell<Rect>,
@@ -275,10 +275,10 @@ mod imp {
                 let outputs = self.outputs.borrow();
 
                 // Grab offset to output origin in global coordinates
-                self.grab_offset.set([
+                self.grab_offset.set(Some([
                     f64::from(output.x()) - (start_x - dx) / scale,
                     f64::from(output.y()) - (start_y - dy) / scale,
-                ]);
+                ]));
 
                 self.obj().emit_by_name::<()>("output-selected", &[&output]);
                 // Push output to back, so it gets drawn last
@@ -296,6 +296,9 @@ mod imp {
 
         #[allow(clippy::cast_possible_truncation)]
         fn on_drag_update(&self, g: &GestureDrag, offset_x: f64, offset_y: f64) {
+            let Some(grab) = self.grab_offset.get() else {
+                return;
+            };
             if let Some(output) = self.selected_output.borrow().as_ref() {
                 let outputs = self.outputs.borrow();
 
@@ -318,7 +321,6 @@ mod imp {
                 // Calculate new position
                 let scale = self.scale.get();
                 let start = g.start_point().unwrap();
-                let grab = self.grab_offset.get();
                 let [dx, dy] = self.translate.get().map(f64::from);
                 let mut new_x = (((start.0 + offset_x - dx) / scale) + grab[0]).round() as i16;
                 let mut new_y = (((start.1 + offset_y - dy) / scale) + grab[1]).round() as i16;
@@ -510,7 +512,7 @@ mod imp {
         }
 
         fn on_drag_end(&self, g: &GestureDrag, offset_x: f64, offset_y: f64) {
-            self.grab_offset.set([0., 0.]);
+            self.grab_offset.set(None);
             // Update cursor
             if let Some((x, y)) = g.start_point() {
                 match self.get_output_at(x + offset_x, y + offset_y) {
@@ -521,9 +523,7 @@ mod imp {
         }
 
         fn on_motion(&self, _ecm: &EventControllerMotion, x: f64, y: f64) {
-            // TODO if not is_dragging instead
-            let [dx, dy] = self.grab_offset.get();
-            if dx == 0. || dy == 0. {
+            if !self.is_dragging() {
                 // Update cursor
                 match self.get_output_at(x, y) {
                     Some(_) => self.obj().set_cursor_from_name(Some("pointer")),
@@ -531,6 +531,8 @@ mod imp {
                 }
             }
         }
+
+        fn is_dragging(&self) -> bool { self.grab_offset.get().is_some() }
 
         fn on_enter(_ecm: &EventControllerMotion, _x: f64, _y: f64) {}
 
