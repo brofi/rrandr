@@ -26,7 +26,7 @@ fn main() -> ExitCode {
     bind_textdomain_codeset(domainname, "UTF-8").expect("bind text domain encoding");
     textdomain(domainname).expect("text domain");
 
-    if let Err(err) = x11::randr::check() {
+    if let Err(err) = x11::randr::check_support() {
         log::error!("{err}");
         return ExitCode::FAILURE;
     }

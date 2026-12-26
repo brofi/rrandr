@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::error::Error;
+use std::fmt;
 use std::thread::{self, JoinHandle};
 
 use async_channel::Sender;
@@ -12,8 +13,8 @@ use x11rb::errors::{ConnectionError, ReplyError};
 use x11rb::protocol::randr::{
     self, get_crtc_info, get_crtc_transform, get_output_info, get_output_primary,
     get_output_property, get_screen_resources_current, get_screen_size_range, query_version,
-    set_crtc_config, set_crtc_transform, set_output_primary, set_screen_size, Connection,
-    ConnectionExt, Crtc as CrtcId, CrtcChange, GetCrtcInfoReply, GetCrtcTransformReply,
+    select_input, set_crtc_config, set_crtc_transform, set_output_primary, set_screen_size,
+    Connection, Crtc as CrtcId, CrtcChange, GetCrtcInfoReply, GetCrtcTransformReply,
     GetOutputInfoReply, GetOutputPrimaryReply, GetScreenResourcesCurrentReply,
     GetScreenSizeRangeReply, Mode as ModeId, ModeInfo, Notify, NotifyData, NotifyEvent, NotifyMask,
     Output as OutputId, OutputChange, QueryVersionReply, Rotation as RRotation,
@@ -23,6 +24,7 @@ use x11rb::protocol::render::Transform;
 use x11rb::protocol::xproto::{intern_atom, query_extension, AtomEnum, Window as WindowId};
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
+use x11rb::x11_utils::TryParse;
 use x11rb::CURRENT_TIME;
 
 use super::x_error_to_string;
@@ -112,7 +114,13 @@ impl Randr {
         let edids: HashMap<OutputId, Edid> = res
             .outputs
             .iter()
-            .filter_map(|&o| get_edid(&conn, o).ok().map(|edid| (o, edid)))
+            .filter_map(|&o| match get_edid(&conn, o) {
+                Ok(edid) => edid.map(|e| (o, e)),
+                Err(e) => {
+                    warn!("Failed to get EDID for output {o}: {e}");
+                    None
+                }
+            })
             .collect();
 
         #[cfg(debug_assertions)]
@@ -140,8 +148,9 @@ impl Randr {
             Event::RandrNotify(NotifyEvent { sub_code, u: data, .. }) => match sub_code {
                 Notify::CRTC_CHANGE => self.handle_crtc_change(&data),
                 Notify::OUTPUT_CHANGE => self.handle_output_change(&data),
-                _ => (),
-            },
+                _ => return,
+            }
+            .unwrap_or_else(|e| error!("{e}")),
             _ => (),
         }
     }
@@ -172,16 +181,15 @@ impl Randr {
         });
     }
 
-    fn handle_crtc_change(&self, data: &NotifyData) {
-        let CrtcChange {
-            timestamp, window, crtc, mode, rotation: rot, x, y, width, height, ..
-        } = data.as_cc();
+    fn handle_crtc_change(&self, data: &NotifyData) -> Result<(), RandrError> {
+        let CrtcChange { window, crtc, mode, rotation: rot, x, y, width, height, .. } =
+            data.as_cc();
 
         debug!("CrtcChangeNotify for CRTC: {crtc}");
 
         if self.root != window {
             warn!("Unknown window");
-            return;
+            return Ok(());
         }
 
         debug!("Mode: {mode}");
@@ -189,17 +197,14 @@ impl Randr {
         debug!("Position: ({x},{y})");
         debug!("Dimension: {width}x{height}");
 
-        let transform = self
-            .conn
-            .randr_get_crtc_transform(crtc)
-            .expect("should send transform request")
-            .reply()
-            .expect("should get transform reply")
-            .current_transform;
-        self.transforms.borrow_mut().insert(crtc, transform);
+        let transform = with_err_msg(
+            reply(get_crtc_transform(&self.conn, crtc)),
+            &format!("get transform for CRTC {crtc}"),
+        )?
+        .current_transform;
 
-        let mut crtcs = self.crtcs.borrow_mut();
-        if let Some(crtc_info) = crtcs.get_mut(&crtc) {
+        let mut is_new = true;
+        if let Some(crtc_info) = self.crtcs.borrow_mut().get_mut(&crtc) {
             crtc_info.mode = mode;
             crtc_info.rotation = rot;
             crtc_info.x = x;
@@ -216,57 +221,78 @@ impl Randr {
 
             crtc_info.width = (w * sx).round() as u16;
             crtc_info.height = (h * sy).round() as u16;
-        } else {
-            debug!("New CRTC found: {crtc}");
-            let crtc_info = self
-                .conn
-                .randr_get_crtc_info(crtc, timestamp)
-                .expect("should send crtc request")
-                .reply()
-                .expect("should get crtc reply");
-            crtcs.insert(crtc, crtc_info);
+            is_new = false;
         }
+        if is_new {
+            debug!("New CRTC found: {crtc}");
+            let res = with_err_msg(
+                reply(get_screen_resources_current(&self.conn, self.root)),
+                "get screen resources",
+            )?;
+            let crtc_info = with_err_msg(
+                reply(get_crtc_info(&self.conn, crtc, res.config_timestamp)).and_then(|info| {
+                    check_status(info.status)?;
+                    Ok(info)
+                }),
+                &format!("get info for CRTC {crtc}"),
+            )?;
+            self.crtcs.borrow_mut().insert(crtc, crtc_info);
+        }
+        self.transforms.borrow_mut().insert(crtc, transform);
+        Ok(())
     }
 
-    fn handle_output_change(&self, data: &NotifyData) {
+    fn handle_output_change(&self, data: &NotifyData) -> Result<(), RandrError> {
         let OutputChange {
             window, output, crtc, mode, connection: conn, subpixel_order: subp, ..
         } = data.as_oc();
 
         if self.root != window {
             warn!("Unknown window");
-            return;
+            return Ok(());
         }
 
         let prev_label = self.output_label(output);
 
-        // Update modes (there can be new and/or deleted modes)
-        let res = get_screen_resources_current(&self.conn, self.root)
-            .expect("should send screen resources request")
-            .reply()
-            .expect("should get screen resources reply");
-        *self.modes.borrow_mut() = res.modes.iter().map(|m| (m.id, *m)).collect::<HashMap<_, _>>();
+        let res = with_err_msg(
+            reply(get_screen_resources_current(&self.conn, self.root)),
+            "get screen resources",
+        )?;
 
-        let new_output_info = get_output_info(&self.conn, output, res.config_timestamp)
-            .expect("should request output info")
-            .reply()
-            .expect("should get output info reply");
+        let new_output_info = with_err_msg(
+            reply(get_output_info(&self.conn, output, res.config_timestamp)).and_then(|info| {
+                check_status(info.status)?;
+                Ok(info)
+            }),
+            &format!("get info for output {prev_label}"),
+        )?;
 
-        if new_output_info.connection == Connection::CONNECTED {
-            if let Ok(edid) = get_edid(&self.conn, output) {
-                self.edids.borrow_mut().insert(output, edid);
-            } else {
-                self.edids.borrow_mut().remove(&output);
+        let primary =
+            with_err_msg(reply(get_output_primary(&self.conn, self.root)), "get primary output")?;
+
+        let connected = new_output_info.connection == Connection::CONNECTED;
+        let new_edid = if connected {
+            match get_edid(&self.conn, output) {
+                Ok(edid) => edid,
+                Err(e) => {
+                    warn!("Failed to get EDID for output {prev_label}: {e}");
+                    None
+                }
             }
+        } else {
+            None
+        };
+
+        // Update modes (there can be new and/or deleted modes)
+        *self.modes.borrow_mut() = res.modes.iter().map(|m| (m.id, *m)).collect::<HashMap<_, _>>();
+        if let Some(edid) = new_edid {
+            self.edids.borrow_mut().insert(output, edid);
         } else {
             self.edids.borrow_mut().remove(&output);
         }
+        self.primary.set(primary);
 
-        let label = if new_output_info.connection == Connection::CONNECTED {
-            self.output_label(output)
-        } else {
-            prev_label
-        };
+        let label = if connected { self.output_label(output) } else { prev_label };
         debug!("OutputChangeNotify for output: {label}");
         debug!("CRTC: {crtc}");
         debug!("Mode: {mode}");
@@ -301,13 +327,7 @@ impl Randr {
             }
         }
 
-        // Update primary output
-        self.primary.set(
-            get_output_primary(&self.conn, self.root)
-                .expect("should send primary request")
-                .reply()
-                .expect("should get primary reply"),
-        );
+        Ok(())
     }
 
     pub fn screen_size_range(&self) -> ScreenSizeRange { self.screen_size_range }
@@ -334,12 +354,28 @@ impl Randr {
             let mut dim = [0, 0];
             let mut scale = [1., 1.];
             if enabled {
-                let crtc_info = &self.crtcs.borrow()[&output_info.crtc];
+                let crtcs = self.crtcs.borrow();
+                let Some(crtc_info) = crtcs.get(&output_info.crtc) else {
+                    error!(
+                        "Missing CRTC {} for output {}",
+                        output_info.crtc,
+                        self.output_label(*id)
+                    );
+                    continue;
+                };
+                let transforms = self.transforms.borrow();
+                let Some(transform) = transforms.get(&output_info.crtc) else {
+                    error!(
+                        "Missing transform for CRTC {} (output {})",
+                        output_info.crtc,
+                        self.output_label(*id)
+                    );
+                    continue;
+                };
                 mode = modes.find_by_id(crtc_info.mode);
                 rotation = crtc_info.rotation;
                 pos = [crtc_info.x, crtc_info.y];
                 dim = [crtc_info.width, crtc_info.height];
-                let transform = self.transforms.borrow()[&output_info.crtc];
                 scale =
                     [f64::from(Fixed(transform.matrix11)), f64::from(Fixed(transform.matrix22))];
             }
@@ -373,6 +409,14 @@ impl Randr {
     }
 
     pub fn apply(&self, outputs: &Outputs) -> bool {
+        if let Err(e) = self.try_apply(outputs) {
+            error!("{e}");
+            return false;
+        }
+        true
+    }
+
+    fn try_apply(&self, outputs: &Outputs) -> Result<(), RandrError> {
         debug!("Applying changes");
         let primary = outputs.iter::<Output>().map(Result::unwrap).find(Output::primary);
         let screen_size = self.get_screen_size(outputs, primary.as_ref());
@@ -390,8 +434,10 @@ impl Randr {
         // Disable outputs
         for output in outputs.iter::<Output>().map(Result::unwrap) {
             let Some(crtc_id) = output_info.get(&output.id()).map(|o| &o.crtc) else {
-                error!("Unknown output {}", self.output_label(output.id()));
-                return false;
+                return Err(RandrError::Message(format!(
+                    "Unknown output {}",
+                    self.output_label(output.id())
+                )));
             };
 
             if *crtc_id == 0 {
@@ -399,14 +445,12 @@ impl Randr {
                 continue;
             }
             let Some(crtc) = crtc_info.get(crtc_id) else {
-                error!("Unknown CRTC {}", crtc_id);
-                return false;
+                return Err(RandrError::Message(format!("Unknown CRTC {crtc_id}")));
             };
             // Even though the crtc dimension contains the transformation, a match error
             // occurs when setting the screen size, so disable scaled CRTCs.
             let Some(transform) = transforms.get(crtc_id) else {
-                error!("Unknown Transform");
-                return false;
+                return Err(RandrError::Message(format!("Unknown transform for CRTC {crtc_id}")));
             };
             let has_scale = transform.matrix11 != FIXED_ONE || transform.matrix22 != FIXED_ONE;
             if !output.enabled()
@@ -420,9 +464,7 @@ impl Randr {
                 // enabled but currently don't fit the new screen size. The latter needs to be
                 // done to avoid an invalid intermediate configuration when actually setting the
                 // new screen size.
-                if handle_reply_error(self.disable_crtc(*crtc_id), "disable CRTC") {
-                    return false;
-                }
+                with_err_msg(self.disable_crtc(*crtc_id), &format!("disable CRTC {crtc_id}"))?;
                 // If the output stays disabled and it is the first output on its CRTC, it
                 // becomes free.
                 if !output.enabled() && crtc.outputs.first().is_some_and(|id| *id == output.id()) {
@@ -437,26 +479,16 @@ impl Randr {
                 screen_size.width, screen_size.height, screen_size.mwidth, screen_size.mheight
             );
 
-            if handle_no_reply_error(
-                set_screen_size(
-                    &self.conn,
-                    self.root,
-                    screen_size.width,
-                    screen_size.height,
-                    screen_size.mwidth.into(),
-                    screen_size.mheight.into(),
-                ),
-                "set screen size",
-            ) {
-                return false;
-            }
+            with_err_msg(self.set_screen_size(self.root, screen_size), "set screen size")?;
         }
 
         // Update outputs
         for output in outputs.iter::<Output>().map(Result::unwrap).filter(Output::enabled) {
             let Some(oi) = output_info.get(&output.id()) else {
-                error!("Unknown output {}", self.output_label(output.id()));
-                return false;
+                return Err(RandrError::Message(format!(
+                    "Unknown output {}",
+                    self.output_label(output.id())
+                )));
             };
             let mut crtc_id = oi.crtc;
             if crtc_id == 0
@@ -480,11 +512,10 @@ impl Randr {
                     }
                 }
                 if crtc_id == 0 {
-                    error!(
+                    return Err(RandrError::Message(format!(
                         "Failed to get empty CRTC for output {}",
                         self.output_label(output.id())
-                    );
-                    return false;
+                    )));
                 }
             }
 
@@ -493,14 +524,12 @@ impl Randr {
             transform.matrix22 = Fixed::from(output.scale_y()).0;
             transform.matrix33 = FIXED_ONE;
 
-            if handle_no_reply_error(
-                set_crtc_transform(&self.conn, crtc_id, transform, "bilinear".as_bytes(), &[]),
-                "set CRTC transform",
-            ) {
-                return false;
-            }
+            with_err_msg(
+                self.set_crtc_transform(crtc_id, transform),
+                &format!("set transform for CRTC {crtc_id}"),
+            )?;
 
-            if handle_reply_error(
+            with_err_msg(
                 self.update_crtc(
                     crtc_id,
                     output.x(),
@@ -509,21 +538,13 @@ impl Randr {
                     output.randr_rotation(),
                     &[output.id()],
                 ),
-                "update CRTC",
-            ) {
-                return false;
-            }
+                &format!("update CRTC {crtc_id}"),
+            )?;
         }
 
         // Set primary output
         let primary_id = primary.map(|p| p.id()).unwrap_or_default();
-        if handle_no_reply_error(
-            set_output_primary(&self.conn, self.root, primary_id),
-            "set primary output",
-        ) {
-            return false;
-        }
-        true
+        with_err_msg(self.set_output_primary(primary_id), "set primary output")
     }
 
     #[allow(clippy::cast_sign_loss)]
@@ -574,7 +595,18 @@ impl Randr {
         ScreenSize { width, height, mwidth: mm_dim[0], mheight: mm_dim[1] }
     }
 
-    fn disable_crtc(&self, crtc: CrtcId) -> Result<SetConfig, ReplyError> {
+    fn set_screen_size(&self, root: WindowId, size: ScreenSize) -> Result<(), RandrError> {
+        check(set_screen_size(
+            &self.conn,
+            root,
+            size.width,
+            size.height,
+            size.mwidth.into(),
+            size.mheight.into(),
+        ))
+    }
+
+    fn disable_crtc(&self, crtc: CrtcId) -> Result<(), RandrError> {
         self.update_crtc(crtc, 0, 0, 0, RRotation::ROTATE0, &[])
     }
 
@@ -586,15 +618,17 @@ impl Randr {
         mode: ModeId,
         rotation: RRotation,
         outputs: &[OutputId],
-    ) -> Result<SetConfig, ReplyError> {
+    ) -> Result<(), RandrError> {
         if outputs.len() > 1 {
-            error!("Attaching multiple outputs to one CRTC is not supported yet");
-            return Ok(SetConfig::FAILED);
+            return Err(RandrError::Message(
+                "Attaching multiple outputs to one CRTC is not supported yet".to_owned(),
+            ));
         }
 
         if mode == 0 && !outputs.is_empty() || mode > 0 && outputs.is_empty() {
-            error!("Output must be set if mode is set and vice versa");
-            return Ok(SetConfig::FAILED);
+            return Err(RandrError::Message(
+                "Output must be set if mode is set and vice versa".to_owned(),
+            ));
         }
 
         match rotation & 0xf {
@@ -603,39 +637,45 @@ impl Randr {
             | RRotation::ROTATE180
             | RRotation::ROTATE270 => (),
             _ => {
-                error!("Invalid rotation: multiple rotation bits set");
-                return Ok(SetConfig::FAILED);
+                return Err(RandrError::Message(
+                    "Invalid rotation: multiple rotation bits set".to_owned(),
+                ));
             }
         }
 
         let crtcs = self.crtcs.borrow();
         let Some(crtc_info) = crtcs.get(&crtc) else {
-            error!("Unknown CRTC: {crtc}");
-            return Ok(SetConfig::FAILED);
+            return Err(RandrError::Message(format!("Unknown CRTC {crtc}")));
         };
 
         if mode > 0 && !self.modes.borrow().contains_key(&mode) {
-            error!("Unknown mode: {mode}");
-            return Ok(SetConfig::FAILED);
+            return Err(RandrError::Message(format!("Unknown mode {mode}")));
         }
 
         if !outputs.is_empty() && mode > 0 {
             if let Some(output_info) = self.outputs.borrow().get(&outputs[0]) {
                 if !crtc_info.possible.contains(&outputs[0]) || !output_info.crtcs.contains(&crtc) {
-                    error!("Cannot attach output {} to CRTC {crtc}", self.output_label(outputs[0]));
-                    return Ok(SetConfig::FAILED);
+                    return Err(RandrError::Message(format!(
+                        "Cannot attach output {} to CRTC {crtc}",
+                        self.output_label(outputs[0])
+                    )));
                 }
                 if !crtc_info.rotations.contains(rotation) {
-                    error!("Rotation {rotation:#?} not valid for CRTC {crtc}");
-                    return Ok(SetConfig::FAILED);
+                    return Err(RandrError::Message(format!(
+                        "Rotation {rotation:#?} not valid for CRTC {crtc}"
+                    )));
                 }
                 if !output_info.modes.contains(&mode) {
-                    error!("Mode {mode} not valid for output {}", self.output_label(outputs[0]));
-                    return Ok(SetConfig::FAILED);
+                    return Err(RandrError::Message(format!(
+                        "Mode {mode} not valid for output {}",
+                        self.output_label(outputs[0])
+                    )));
                 }
             } else {
-                error!("Unknown output: {}", self.output_label(outputs[0]));
-                return Ok(SetConfig::FAILED);
+                return Err(RandrError::Message(format!(
+                    "Unknown output {}",
+                    self.output_label(outputs[0])
+                )));
             }
         }
 
@@ -652,39 +692,42 @@ impl Randr {
             );
         }
 
-        Ok(set_crtc_config(
-            &self.conn,
-            crtc,
-            CURRENT_TIME,
-            CURRENT_TIME,
-            x,
-            y,
-            mode,
-            rotation,
-            outputs,
-        )?
-        .reply()?
-        .status)
+        check_status(
+            set_crtc_config(
+                &self.conn,
+                crtc,
+                CURRENT_TIME,
+                CURRENT_TIME,
+                x,
+                y,
+                mode,
+                rotation,
+                outputs,
+            )?
+            .reply()?
+            .status,
+        )
+    }
+
+    fn set_output_primary(&self, output: OutputId) -> Result<(), RandrError> {
+        check(set_output_primary(&self.conn, self.root, output))
+    }
+
+    fn set_crtc_transform(&self, crtc: CrtcId, transform: Transform) -> Result<(), RandrError> {
+        check(set_crtc_transform(&self.conn, crtc, transform, "bilinear".as_bytes(), &[]))
     }
 
     pub fn revert(&self, snapshot: Snapshot) {
         debug!("Reverting changes");
 
         for crtc_id in self.crtcs.borrow().keys() {
-            handle_reply_error(self.disable_crtc(*crtc_id), &format!("disable CRTC {crtc_id}"));
+            log_err(self.disable_crtc(*crtc_id), &format!("disable CRTC {crtc_id}"));
         }
 
         let ScreenSize { width, height, mwidth, mheight } = snapshot.screen_size;
         debug!("Reverting screen size to {width}x{height} px, {mwidth}x{mheight} mm");
-        handle_no_reply_error(
-            set_screen_size(
-                &self.conn,
-                snapshot.root,
-                width,
-                height,
-                mwidth.into(),
-                mheight.into(),
-            ),
+        log_err(
+            self.set_screen_size(snapshot.root, snapshot.screen_size),
             &format!("revert screen size to {width}x{height} px, {mwidth}x{mheight} mm"),
         );
 
@@ -714,17 +757,15 @@ impl Randr {
             }
 
             if mode > 0 {
-                handle_no_reply_error(
-                    set_crtc_transform(
-                        &self.conn,
-                        crtc_id,
-                        snapshot.transforms[&crtc_id],
-                        "bilinear".as_bytes(),
-                        &[],
-                    ),
-                    "set CRTC transform",
-                );
-                handle_reply_error(
+                if let Some(&transform) = snapshot.transforms.get(&crtc_id) {
+                    log_err(
+                        self.set_crtc_transform(crtc_id, transform),
+                        &format!("set transform for CRTC {crtc_id}"),
+                    );
+                } else {
+                    error!("Missing transform for CRTC {crtc_id}");
+                }
+                log_err(
                     self.update_crtc(
                         crtc_id,
                         crtc_info.x,
@@ -733,7 +774,7 @@ impl Randr {
                         crtc_info.rotation,
                         &crtc_info.outputs,
                     ),
-                    "revert CRTC",
+                    &format!("revert CRTC {crtc_id}"),
                 );
             } else {
                 error!("No mode for CRTC {crtc_id}");
@@ -744,20 +785,18 @@ impl Randr {
     fn output_label(&self, id: OutputId) -> String { output_label(id, &self.edids.borrow()) }
 }
 
-pub fn check() -> Result<(), Box<dyn Error>> {
-    if let Ok((conn, _)) = x11rb::connect(DISPLAY) {
-        let extension = query_extension(&conn, randr::X11_EXTENSION_NAME.as_bytes())?.reply()?;
-        if extension.present {
-            let Version { major_version: major, minor_version: minor, .. } =
-                query_version(&conn, CLIENT_VERSION[0], CLIENT_VERSION[1])?.reply()?;
-            if major < MIN_VERSION[0] || (major == MIN_VERSION[0] && minor < MIN_VERSION[1]) {
-                return Err(format!("RandR version {major}.{minor} not supported").into());
-            }
-        } else {
-            return Err("RandR extension not found".into());
-        }
-    } else {
-        return Err("Failed to connect to X Server".into());
+pub fn check_support() -> Result<(), Box<dyn Error>> {
+    let (conn, _) =
+        x11rb::connect(DISPLAY).map_err(|e| format!("Failed to connect to X Server: {e}"))?;
+    let extension: x11rb::protocol::xproto::QueryExtensionReply =
+        query_extension(&conn, randr::X11_EXTENSION_NAME.as_bytes())?.reply()?;
+    if !extension.present {
+        return Err("RandR extension not found".into());
+    }
+    let Version { major_version: major, minor_version: minor, .. } =
+        query_version(&conn, CLIENT_VERSION[0], CLIENT_VERSION[1])?.reply()?;
+    if major < MIN_VERSION[0] || (major == MIN_VERSION[0] && minor < MIN_VERSION[1]) {
+        return Err(format!("RandR version {major}.{minor} not supported").into());
     }
     Ok(())
 }
@@ -766,30 +805,41 @@ pub fn run_event_loop(sender: Sender<Event>) -> Result<JoinHandle<()>, Box<dyn E
     let (conn, screen_num) = x11rb::connect(DISPLAY)?;
     let root = conn.setup().roots[screen_num].root;
 
-    conn.randr_select_input(
+    select_input(
+        &conn,
         root,
         NotifyMask::SCREEN_CHANGE | NotifyMask::CRTC_CHANGE | NotifyMask::OUTPUT_CHANGE,
     )?
     .check()?;
 
-    let handle = thread::spawn(move || {
-        while let Ok(event) = conn.wait_for_event() {
-            sender.send_blocking(event).expect("channel should be open");
+    let handle = thread::spawn(move || loop {
+        match conn.wait_for_event() {
+            Ok(event) => {
+                if sender.send_blocking(event).is_err() {
+                    debug!("RandR event receiver closed, stopping event loop");
+                    break;
+                }
+            }
+            Err(e) => {
+                error!("RandR event loop error: {e}");
+                break;
+            }
         }
     });
 
     Ok(handle)
 }
 
-fn get_edid(conn: &RustConnection, output: OutputId) -> Result<Edid, Box<dyn Error>> {
-    let name = "EDID";
-    let property = intern_atom(conn, true, name.as_bytes())?.reply()?.atom;
+fn get_edid(conn: &RustConnection, output: OutputId) -> Result<Option<Edid>, RandrError> {
+    let property = intern_atom(conn, true, b"EDID")?.reply()?.atom;
     if property == AtomEnum::NONE.into() {
-        return Err(format!("No property named: {name}").into());
+        return Ok(None);
     }
-    Ok(get_output_property(conn, output, property, AtomEnum::INTEGER, 0, 256, false, false)?
-        .reply()?
-        .data)
+    let data =
+        get_output_property(conn, output, property, AtomEnum::INTEGER, 0, 256, false, false)?
+            .reply()?
+            .data;
+    Ok((!data.is_empty()).then_some(data))
 }
 
 fn get_product_name(edid: &[u8]) -> Option<String> {
@@ -849,20 +899,24 @@ fn request_transforms<'a, Conn: RequestConnection>(
 
 fn get_outputs(
     cookies: HashMap<OutputId, Cookie<impl RequestConnection, OutputInfo>>,
-) -> Result<HashMap<OutputId, OutputInfo>, ReplyError> {
+) -> Result<HashMap<OutputId, OutputInfo>, RandrError> {
     let mut outputs = HashMap::new();
     for (output, c) in cookies {
-        outputs.insert(output, c.reply()?);
+        let info = c.reply()?;
+        check_status(info.status)?;
+        outputs.insert(output, info);
     }
     Ok(outputs)
 }
 
 fn get_crtcs(
     cookies: HashMap<CrtcId, Cookie<impl RequestConnection, CrtcInfo>>,
-) -> Result<HashMap<CrtcId, CrtcInfo>, ReplyError> {
+) -> Result<HashMap<CrtcId, CrtcInfo>, RandrError> {
     let mut crtcs = HashMap::new();
     for (crtc, c) in cookies {
-        crtcs.insert(crtc, c.reply()?);
+        let info = c.reply()?;
+        check_status(info.status)?;
+        crtcs.insert(crtc, info);
     }
     Ok(crtcs)
 }
@@ -875,6 +929,122 @@ fn get_transforms(
         crtcs.insert(crtc, c.reply()?.current_transform);
     }
     Ok(crtcs)
+}
+
+fn output_label(id: OutputId, edids: &HashMap<OutputId, Edid>) -> String {
+    match edids.get(&id).and_then(|edid| get_product_name(edid)) {
+        Some(name) => format!("{id} ({name})"),
+        None => id.to_string(),
+    }
+}
+
+fn with_err_msg<T>(res: Result<T, RandrError>, action: &str) -> Result<T, RandrError> {
+    res.map_err(|e| match e {
+        RandrError::Reply(ReplyError::X11Error(ref x)) if x.request_name.is_some() => e,
+        RandrError::Message(_) => e,
+        other => RandrError::Message(format!("Failed to {action}: {other}")),
+    })
+}
+
+fn log_err(res: Result<(), RandrError>, action: &str) {
+    if let Err(e) = with_err_msg(res, action) {
+        error!("{e}");
+    }
+}
+
+fn reply<T: TryParse>(
+    res: Result<Cookie<'_, RustConnection, T>, ConnectionError>,
+) -> Result<T, RandrError> {
+    Ok(res?.reply()?)
+}
+
+fn check(res: Result<VoidCookie<RustConnection>, ConnectionError>) -> Result<(), RandrError> {
+    res?.check()?;
+    Ok(())
+}
+
+fn check_status(status: SetConfig) -> Result<(), RandrError> {
+    match status {
+        SetConfig::SUCCESS => Ok(()),
+        other => Err(RandrError::Status(other)),
+    }
+}
+
+pub fn gen_xrandr_command(outputs: &Outputs) -> String {
+    let mut cmd = "xrandr".to_owned();
+    for (i, output) in outputs.iter::<Output>().map(Result::unwrap).enumerate() {
+        let pad = if i == 0 { 1 } else { 7 };
+        let nl = if u32::try_from(i).unwrap() < outputs.n_items() - 1 { " \\\n" } else { "" };
+        cmd += &format!("{:>pad$}--output {}", "", &output.name());
+        if let Some(mode) = output.mode() {
+            cmd += &format!(" --mode {}x{}", mode.width(), mode.height());
+            cmd += &format!(" --rate {:.2}", mode.refresh());
+            cmd += &format!(" --pos {}x{}", output.x(), output.y());
+            cmd += &format!(" --rotate {}", output.rotation().xrandr());
+            cmd += &format!(" --reflect {}", output.reflection().xrandr());
+            if nearly_eq(output.scale_x(), output.scale_y()) {
+                cmd += &format!(" --scale {:.2}", output.scale_x());
+            } else {
+                cmd += &format!(" --scale {:.2}x{:.2}", output.scale_x(), output.scale_y());
+            }
+            if output.primary() {
+                cmd += " --primary";
+                cmd += &format!(" --dpi {}", &output.name());
+            }
+            cmd += nl;
+        } else {
+            cmd += &format!(" --off{nl}");
+        }
+    }
+    cmd
+}
+
+const FIXED_ONE: i32 = 1 << 16;
+
+struct Fixed(i32);
+
+impl From<Fixed> for f64 {
+    fn from(f: Fixed) -> Self { f64::from(f.0) / 65536. }
+}
+
+impl From<f64> for Fixed {
+    fn from(f: f64) -> Self { Self((f * 65536.) as i32) }
+}
+
+#[derive(Debug)]
+enum RandrError {
+    Reply(ReplyError),
+    Status(SetConfig),
+    Message(String),
+}
+
+impl From<ReplyError> for RandrError {
+    fn from(err: ReplyError) -> Self { Self::Reply(err) }
+}
+
+impl From<ConnectionError> for RandrError {
+    fn from(err: ConnectionError) -> Self { Self::Reply(err.into()) }
+}
+
+impl fmt::Display for RandrError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Reply(ReplyError::X11Error(e)) => f.write_str(&x_error_to_string(e)),
+            Self::Reply(e) => write!(f, "{e}"),
+            Self::Status(SetConfig::FAILED) => f.write_str("configuration failed"),
+            Self::Status(status) => write!(f, "{status:#?}"),
+            Self::Message(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl Error for RandrError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Reply(e) => Some(e),
+            Self::Status(_) | Self::Message(_) => None,
+        }
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -951,80 +1121,4 @@ fn log_outputs(
             debug!("Clones: {:?}", output.clones);
         }
     }
-}
-
-fn output_label(id: OutputId, edids: &HashMap<OutputId, Edid>) -> String {
-    match edids.get(&id).and_then(|edid| get_product_name(edid)) {
-        Some(name) => format!("{id} ({name})"),
-        None => id.to_string(),
-    }
-}
-
-fn handle_reply_error(result: Result<SetConfig, ReplyError>, msg: &str) -> bool {
-    let mut error = true;
-    match result {
-        Ok(SetConfig::SUCCESS) => error = false,
-        Ok(SetConfig::FAILED) => error!("Failed to {msg}."),
-        Ok(status) => error!("Failed to {msg}. Cause: {status:#?}"),
-        Err(ReplyError::X11Error(e)) => error!("{}", x_error_to_string(&e)),
-        Err(e) => error!("Failed to {msg}. Cause: {e:?}"),
-    }
-    error
-}
-
-fn handle_no_reply_error(
-    result: Result<VoidCookie<RustConnection>, ConnectionError>,
-    msg: &str,
-) -> bool {
-    let mut error = true;
-    match result {
-        Ok(cookie) => match cookie.check() {
-            Ok(()) => error = false,
-            Err(ReplyError::X11Error(e)) => error!("{}", x_error_to_string(&e)),
-            Err(e) => error!("Failed to {msg}. Cause: {e}"),
-        },
-        Err(e) => error!("Failed to request {msg}. Cause: {e}"),
-    }
-    error
-}
-
-pub fn gen_xrandr_command(outputs: &Outputs) -> String {
-    let mut cmd = "xrandr".to_owned();
-    for (i, output) in outputs.iter::<Output>().map(Result::unwrap).enumerate() {
-        let pad = if i == 0 { 1 } else { 7 };
-        let nl = if u32::try_from(i).unwrap() < outputs.n_items() - 1 { " \\\n" } else { "" };
-        cmd += &format!("{:>pad$}--output {}", "", &output.name());
-        if let Some(mode) = output.mode() {
-            cmd += &format!(" --mode {}x{}", mode.width(), mode.height());
-            cmd += &format!(" --rate {:.2}", mode.refresh());
-            cmd += &format!(" --pos {}x{}", output.x(), output.y());
-            cmd += &format!(" --rotate {}", output.rotation().xrandr());
-            cmd += &format!(" --reflect {}", output.reflection().xrandr());
-            if nearly_eq(output.scale_x(), output.scale_y()) {
-                cmd += &format!(" --scale {:.2}", output.scale_x());
-            } else {
-                cmd += &format!(" --scale {:.2}x{:.2}", output.scale_x(), output.scale_y());
-            }
-            if output.primary() {
-                cmd += " --primary";
-                cmd += &format!(" --dpi {}", &output.name());
-            }
-            cmd += nl;
-        } else {
-            cmd += &format!(" --off{nl}");
-        }
-    }
-    cmd
-}
-
-const FIXED_ONE: i32 = 1 << 16;
-
-struct Fixed(i32);
-
-impl From<Fixed> for f64 {
-    fn from(f: Fixed) -> Self { f64::from(f.0) / 65536. }
-}
-
-impl From<f64> for Fixed {
-    fn from(f: f64) -> Self { Self((f * 65536.) as i32) }
 }

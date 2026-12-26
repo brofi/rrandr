@@ -16,7 +16,7 @@ use x11rb::connection::Connection as XConnection;
 use x11rb::errors::ReplyOrIdError;
 use x11rb::protocol::randr::{
     get_crtc_info, get_output_info, get_screen_resources_current, Mode as ModeId, ModeInfo,
-    Rotation as RRotation,
+    Rotation as RRotation, SetConfig,
 };
 use x11rb::protocol::xproto::{
     ConnectionExt, CreateWindowAux, EventMask, Visualtype, Window as WindowId, WindowClass,
@@ -109,12 +109,26 @@ fn create_popup_windows(
     let rr_modes: HashMap<ModeId, &ModeInfo> = res.modes.iter().map(|m| (m.id, m)).collect();
 
     for output in &res.outputs {
-        let output_info = get_output_info(conn, *output, res.timestamp)?.reply()?;
+        let output_info = get_output_info(conn, *output, res.config_timestamp)?.reply()?;
+        if output_info.status != SetConfig::SUCCESS {
+            return Err(format!(
+                "Failed to get info for output {output}: {:?}",
+                output_info.status
+            )
+            .into());
+        }
         if output_info.crtc == 0 {
             continue;
         }
 
-        let crtc_info = get_crtc_info(conn, output_info.crtc, res.timestamp)?.reply()?;
+        let crtc_info = get_crtc_info(conn, output_info.crtc, res.config_timestamp)?.reply()?;
+        if crtc_info.status != SetConfig::SUCCESS {
+            return Err(format!(
+                "Failed to get info for CRTC {}: {:?}",
+                output_info.crtc, crtc_info.status
+            )
+            .into());
+        }
         if crtc_info.mode == 0 {
             continue;
         }

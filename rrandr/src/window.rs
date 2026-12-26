@@ -43,7 +43,7 @@ mod imp {
         CompositeTemplate, EventControllerKey, GestureClick, Label, License, Paned, Separator,
         TemplateChild, ToggleButton,
     };
-    use log::warn;
+    use log::{error, warn};
 
     use crate::app::{APP_NAME, APP_NAME_LOC};
     use crate::data::output::Output;
@@ -199,7 +199,11 @@ mod imp {
                         move |_, _| view.set_text(&randr::gen_xrandr_command(&outputs))
                     ),
                 );
-                if output.enabled() { enabled.append(&output) } else { disabled.append(&output) }
+                if output.enabled() {
+                    enabled.append(&output)
+                } else {
+                    disabled.append(&output)
+                }
             }
             // Keep selection when outputs move from enabled to disabled and vice versa
             if let Some(selected) =
@@ -483,19 +487,22 @@ mod imp {
 
         fn setup_randr_notify(&self) {
             let (sender, receiver) = async_channel::unbounded();
-            if randr::run_event_loop(sender).is_ok() {
-                spawn_future_local(clone!(
-                    #[weak(rename_to = this)]
-                    self,
-                    async move {
-                        while let Ok(event) = receiver.recv().await {
-                            this.randr.handle_event(&event);
-                            if receiver.is_empty() {
-                                this.set_outputs();
+            match randr::run_event_loop(sender) {
+                Ok(_) => {
+                    spawn_future_local(clone!(
+                        #[weak(rename_to = this)]
+                        self,
+                        async move {
+                            while let Ok(event) = receiver.recv().await {
+                                this.randr.handle_event(&event);
+                                if receiver.is_empty() {
+                                    this.set_outputs();
+                                }
                             }
                         }
-                    }
-                ));
+                    ));
+                }
+                Err(e) => error!("Failed to start RandR event loop: {e}"),
             }
         }
     }
