@@ -247,16 +247,23 @@ mod imp {
         ) -> Propagation {
             match keyval {
                 Key::Delete => {
-                    if let Some(output) = self.enabled_area.selected_output() {
-                        output.disable();
-                        self.enabled_area.update(&output, Update::Disabled);
-                        self.disabled_area.update(&output, Update::Disabled);
-                        return Propagation::Stop;
-                    }
-                    if let Some(output) = self.disabled_area.selected_output() {
-                        output.enable();
-                        self.enabled_area.update(&output, Update::Enabled);
-                        self.disabled_area.update(&output, Update::Enabled);
+                    let (output, enable) = if self.enabled_area.has_focus() {
+                        (self.enabled_area.selected_output(), false)
+                    } else if self.disabled_area.has_focus() {
+                        (self.disabled_area.selected_output(), true)
+                    } else {
+                        return Propagation::Proceed;
+                    };
+                    if let Some(output) = output {
+                        let update = if enable {
+                            output.enable();
+                            Update::Enabled
+                        } else {
+                            output.disable();
+                            Update::Disabled
+                        };
+                        self.enabled_area.update(&output, update);
+                        self.disabled_area.update(&output, update);
                         return Propagation::Stop;
                     }
                 }
