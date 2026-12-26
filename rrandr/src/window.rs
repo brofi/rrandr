@@ -225,20 +225,6 @@ mod imp {
             self.disabled_area.set_outputs(&disabled);
 
             self.xrandr.set_text(&randr::gen_xrandr_command(&outputs));
-            enabled.connect_items_changed(clone!(
-                #[strong]
-                outputs,
-                #[weak(rename_to = view)]
-                self.xrandr,
-                move |_, _, _, _| view.set_text(&randr::gen_xrandr_command(&outputs))
-            ));
-            disabled.connect_items_changed(clone!(
-                #[strong]
-                outputs,
-                #[weak(rename_to = view)]
-                self.xrandr,
-                move |_, _, _, _| view.set_text(&randr::gen_xrandr_command(&outputs))
-            ));
         }
 
         fn on_key_pressed(
