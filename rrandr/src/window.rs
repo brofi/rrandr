@@ -25,8 +25,8 @@ mod imp {
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
     use glib::subclass::InitializingObject;
     use glib::{
-        clone, object_subclass, spawn_future_local, timeout_future, timeout_future_seconds,
-        Propagation,
+        clone, object_subclass, spawn_future_local, timeout_add_local_once, timeout_future_seconds,
+        Propagation, SourceId,
     };
     use gtk::prelude::{
         GtkWindowExt, ListModelExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt,
@@ -86,6 +86,7 @@ mod imp {
         #[template_child]
         tb_show_xrandr: TemplateChild<ToggleButton>,
         last_handle_pos: Cell<i32>,
+        copy_overlay_sid: RefCell<Option<SourceId>>,
     }
 
     #[object_subclass]
@@ -464,15 +465,22 @@ mod imp {
 
         fn copy_xrandr_command(&self) {
             self.xrandr.clipboard().set_text(&self.xrandr.text());
-            spawn_future_local(clone!(
-                #[weak(rename_to = overlay)]
-                self.overlay,
-                async move {
-                    overlay.set_visible(true);
-                    timeout_future(Duration::from_secs_f64(COPY_OVERLAY_SHOW_SECS)).await;
-                    overlay.set_visible(false);
-                }
-            ));
+            if let Some(sid) = self.copy_overlay_sid.take() {
+                sid.remove();
+            }
+            self.overlay.set_visible(true);
+            let sid = timeout_add_local_once(
+                Duration::from_secs_f64(COPY_OVERLAY_SHOW_SECS),
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move || {
+                        this.copy_overlay_sid.take();
+                        this.overlay.set_visible(false);
+                    }
+                ),
+            );
+            self.copy_overlay_sid.replace(Some(sid));
         }
 
         fn get_outputs(&self) -> Outputs {
