@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 use std::thread::{self, JoinHandle};
@@ -22,7 +22,7 @@ use x11rb::protocol::randr::{
 };
 use x11rb::protocol::render::Transform;
 use x11rb::protocol::xproto::{intern_atom, query_extension, AtomEnum, Window as WindowId};
-use x11rb::protocol::Event;
+use x11rb::protocol::{ErrorKind, Event};
 use x11rb::rust_connection::RustConnection;
 use x11rb::x11_utils::TryParse;
 use x11rb::CURRENT_TIME;
@@ -425,6 +425,7 @@ impl Randr {
         let transforms = self.transforms.borrow();
         let mut empty_crtcs: HashMap<&CrtcId, &CrtcInfo> =
             crtc_info.iter().filter(|(_, c)| c.outputs.is_empty()).collect();
+        let mut disabled_crtcs: HashSet<CrtcId> = HashSet::new();
 
         let screen_size_px_changed = self.screen_size.get().width != screen_size.width
             || self.screen_size.get().height != screen_size.height;
@@ -464,7 +465,9 @@ impl Randr {
                 // enabled but currently don't fit the new screen size. The latter needs to be
                 // done to avoid an invalid intermediate configuration when actually setting the
                 // new screen size.
-                with_err_msg(self.disable_crtc(*crtc_id), &format!("disable CRTC {crtc_id}"))?;
+                if disabled_crtcs.insert(*crtc_id) {
+                    with_err_msg(self.disable_crtc(*crtc_id), &format!("disable CRTC {crtc_id}"))?;
+                }
                 // If the output stays disabled and it is the first output on its CRTC, it
                 // becomes free.
                 if !output.enabled() && crtc.outputs.first().is_some_and(|id| *id == output.id()) {
@@ -479,7 +482,35 @@ impl Randr {
                 screen_size.width, screen_size.height, screen_size.mwidth, screen_size.mheight
             );
 
-            with_err_msg(self.set_screen_size(self.root, screen_size), "set screen size")?;
+            match self.set_screen_size(self.root, screen_size) {
+                Ok(()) => (),
+                // Some drivers reject SetScreenSize with BadMatch when multiple CRTCs are active,
+                // even if they all fit inside the new screen size.
+                Err(e) if is_bad_match(&e) => {
+                    let active_crtcs: Vec<CrtcId> = crtc_info
+                        .iter()
+                        .filter_map(|(&id, c)| {
+                            (!c.outputs.is_empty() && !disabled_crtcs.contains(&id)).then_some(id)
+                        })
+                        .collect();
+                    // No active CRTCs left to disable, so retrying won't help.
+                    if active_crtcs.is_empty() {
+                        return with_err_msg(Err(e), "set screen size");
+                    }
+                    warn!(
+                        "SetScreenSize failed with BadMatch; disabling remaining active CRTCs and \
+                         retrying"
+                    );
+                    for crtc_id in active_crtcs {
+                        with_err_msg(
+                            self.disable_crtc(crtc_id),
+                            &format!("disable CRTC {crtc_id}"),
+                        )?;
+                    }
+                    with_err_msg(self.set_screen_size(self.root, screen_size), "set screen size")?;
+                }
+                Err(e) => return with_err_msg(Err(e), "set screen size"),
+            }
         }
 
         // Update outputs
@@ -1045,6 +1076,10 @@ impl Error for RandrError {
             Self::Status(_) | Self::Message(_) => None,
         }
     }
+}
+
+fn is_bad_match(err: &RandrError) -> bool {
+    matches!(err, RandrError::Reply(ReplyError::X11Error(e)) if e.error_kind == ErrorKind::Match)
 }
 
 #[cfg(debug_assertions)]
