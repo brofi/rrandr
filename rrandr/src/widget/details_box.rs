@@ -1,26 +1,20 @@
 use glib::subclass::types::ObjectSubclassIsExt;
-use glib::{closure_local, wrapper, Object, ValueDelegate};
-use gtk::prelude::ObjectExt;
+use glib::{wrapper, Object};
 use gtk::{glib, Accessible, Buildable, ConstraintTarget, Widget};
-
-use crate::data::output::Output;
 
 mod imp {
     use std::cell::{Cell, RefCell};
-    use std::sync::OnceLock;
     use std::time::Duration;
 
     use gettextrs::{gettext, pgettext};
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
-    use glib::subclass::Signal;
     use glib::{
         clone, derived_properties, object_subclass, timeout_add_local_once, Properties,
         SignalHandlerId, SourceId,
     };
     use gtk::prelude::{
-        BoxExt, CheckButtonExt, ObjectExt, RangeExt, ScaleExt, StaticType, ToggleButtonExt,
-        WidgetExt,
+        BoxExt, CheckButtonExt, ObjectExt, RangeExt, ScaleExt, ToggleButtonExt, WidgetExt,
     };
     use gtk::subclass::prelude::DerivedObjectProperties;
     use gtk::subclass::widget::{WidgetClassExt, WidgetImpl};
@@ -30,7 +24,6 @@ mod imp {
         INVALID_LIST_POSITION,
     };
 
-    use super::Update;
     use crate::data::enums::{Reflection, Rotation};
     use crate::data::mode::Mode;
     use crate::data::modes::Modes;
@@ -162,15 +155,6 @@ mod imp {
 
     #[derived_properties]
     impl ObjectImpl for DetailsBox {
-        fn signals() -> &'static [Signal] {
-            static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
-            SIGNALS.get_or_init(|| {
-                vec![Signal::builder("output-changed")
-                    .param_types([Output::static_type(), Update::static_type()])
-                    .build()]
-            })
-        }
-
         fn constructed(&self) {
             self.parent_constructed();
 
@@ -482,31 +466,17 @@ mod imp {
 
         fn on_enabled_switched(&self, sw: &gtk::Switch) {
             if let Some(output) = self.output.borrow().as_ref() {
-                // Update output
                 if sw.is_active() {
                     output.enable();
-                    self.notify_updated(output, Update::Enabled);
                 } else {
                     output.disable();
-                    self.notify_updated(output, Update::Disabled);
                 }
             }
         }
 
         fn on_mode_selected(&self, mode_selector: &ModeSelector) {
             if let Some(output) = self.output.borrow().as_ref() {
-                let new_mode = mode_selector.selected_mode();
-                let old_mode = output.mode();
-                output.set_mode(new_mode.clone());
-                if let (Some(old_mode), Some(new_mode)) = (old_mode, new_mode) {
-                    if old_mode.width() != new_mode.width()
-                        || old_mode.height() != new_mode.height()
-                    {
-                        self.notify_updated(output, Update::Resolution);
-                    } else {
-                        self.notify_updated(output, Update::Refresh);
-                    }
-                }
+                output.set_mode(mode_selector.selected_mode());
             }
         }
 
@@ -515,7 +485,6 @@ mod imp {
                 let rotation = Rotation::from(dd.selected());
                 if rotation != output.rotation() {
                     output.set_rotation(rotation);
-                    self.notify_updated(output, Update::Rotation);
                 }
             }
         }
@@ -525,7 +494,6 @@ mod imp {
                 let reflection = Reflection::from(dd.selected());
                 if reflection != output.reflection() {
                     output.set_reflection(reflection);
-                    self.notify_updated(output, Update::Reflection);
                 }
             }
         }
@@ -533,7 +501,6 @@ mod imp {
         fn on_scale_changed(&self, s: &Scale) {
             if let Some(output) = self.output.borrow().as_ref() {
                 output.set_scale(s.value() / 100.);
-                self.notify_updated(output, Update::Scale);
             }
         }
 
@@ -566,7 +533,6 @@ mod imp {
                                         Axis::Y => output.set_y(coord),
                                     },
                                 );
-                                this.notify_updated(&output, Update::Position);
                             }
                         }
                     ),
@@ -592,12 +558,7 @@ mod imp {
         fn on_primary_checked(&self, cb: &gtk::CheckButton) {
             if let Some(output) = self.output.borrow().as_ref() {
                 output.set_primary(output.enabled() && cb.is_active());
-                self.notify_updated(output, Update::Primary);
             }
-        }
-
-        fn notify_updated(&self, output: &Output, update: Update) {
-            self.obj().emit_by_name::<()>("output-changed", &[output, &update]);
         }
 
         fn with_blocked(obj: &impl ObjectExt, hid: Option<&SignalHandlerId>, f: impl FnOnce()) {
@@ -636,57 +597,8 @@ impl DetailsBox {
     pub fn set_screen_max_height(&self, screen_max_height: u16) {
         self.imp().screen_max_height.set(screen_max_height);
     }
-
-    // TODO connect to Output properties notify signals instead of passing Update
-    // enum
-    pub fn connect_output_changed(&self, callback: impl Fn(&Self, &Output, Update) + 'static) {
-        self.connect_closure(
-            "output-changed",
-            false,
-            closure_local!(|details, output, update| callback(details, output, update)),
-        );
-    }
 }
 
 impl Default for DetailsBox {
     fn default() -> Self { Self::new() }
-}
-
-#[derive(ValueDelegate, Clone, Copy)]
-#[value_delegate(from = u8)]
-pub enum Update {
-    Enabled,
-    Disabled,
-    Resolution,
-    Refresh,
-    Rotation,
-    Reflection,
-    Scale,
-    Position,
-    Primary,
-}
-
-impl From<u8> for Update {
-    fn from(v: u8) -> Self {
-        match v {
-            0 => Update::Enabled,
-            1 => Update::Disabled,
-            2 => Update::Resolution,
-            3 => Update::Refresh,
-            4 => Update::Rotation,
-            5 => Update::Reflection,
-            6 => Update::Scale,
-            7 => Update::Position,
-            8 => Update::Primary,
-            x => panic!("Not an update value: {x}"),
-        }
-    }
-}
-
-impl<'a> From<&'a Update> for u8 {
-    fn from(v: &'a Update) -> Self { *v as u8 }
-}
-
-impl From<Update> for u8 {
-    fn from(v: Update) -> Self { v as u8 }
 }
