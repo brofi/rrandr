@@ -10,6 +10,7 @@ use crate::data::outputs::Outputs;
 
 mod imp {
     use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
     use std::error::Error;
     use std::sync::OnceLock;
 
@@ -20,7 +21,7 @@ mod imp {
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
     use glib::subclass::Signal;
     use glib::value::ToValue;
-    use glib::{clone, derived_properties, object_subclass, Bytes, Properties};
+    use glib::{clone, derived_properties, object_subclass, Bytes, Properties, SignalHandlerId};
     use gtk::prelude::{
         ContentProviderExtManual, DragExt, DrawingAreaExt, DrawingAreaExtManual, ListModelExt,
         ListModelExtManual, ObjectExt, StaticType, WidgetExt,
@@ -33,6 +34,7 @@ mod imp {
         GestureClick,
     };
     use log::error;
+    use x11rb::protocol::randr::Output as OutputId;
 
     use crate::data::enums::{Reflection, Rotation};
     use crate::data::output::Output;
@@ -47,6 +49,7 @@ mod imp {
         pub(super) config: RefCell<Config>,
         #[property(get, set = Self::set_outputs)]
         outputs: RefCell<Outputs>,
+        output_changed_handlers: RefCell<HashMap<OutputId, (Output, SignalHandlerId)>>,
         pub(super) selected_output: RefCell<Option<Output>>,
         is_dragging: Cell<bool>,
     }
@@ -131,10 +134,35 @@ mod imp {
 
     impl DisabledOutputArea {
         fn set_outputs(&self, outputs: &Outputs) {
+            self.disconnect_output_handlers();
             self.outputs.replace(outputs.clone());
+            for output in outputs.iter::<Output>().map(Result::unwrap) {
+                self.connect_output_handlers(&output);
+            }
             let selected = self.selected_output.take();
             self.selected_output.replace(selected.and_then(|s| outputs.find_by_id(s.id())));
             self.obj().queue_draw();
+        }
+
+        pub(super) fn connect_output_handlers(&self, output: &Output) {
+            let sid = output.connect_enabled_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_| this.obj().queue_draw()
+            ));
+            self.output_changed_handlers.borrow_mut().insert(output.id(), (output.clone(), sid));
+        }
+
+        pub(super) fn disconnect_output_handler(&self, id: OutputId) {
+            if let Some((output, sid)) = self.output_changed_handlers.borrow_mut().remove(&id) {
+                output.disconnect(sid);
+            }
+        }
+
+        fn disconnect_output_handlers(&self) {
+            for (output, sid) in self.output_changed_handlers.borrow_mut().drain().map(|(_, v)| v) {
+                output.disconnect(sid);
+            }
         }
 
         pub(super) fn select(&self, output: &Output) {
@@ -356,17 +384,16 @@ impl DisabledOutputArea {
         match update {
             Update::Enabled => {
                 self.imp().deselect();
+                self.imp().disconnect_output_handler(output.id());
                 self.outputs().remove(output.id());
+                self.queue_draw();
             }
             Update::Disabled => {
                 self.outputs().append(output);
+                self.imp().connect_output_handlers(output);
                 self.imp().select(output);
+                self.queue_draw();
             }
-            _ => (),
-        }
-        // Redraw
-        match update {
-            Update::Enabled | Update::Disabled => self.queue_draw(),
             _ => (),
         }
     }

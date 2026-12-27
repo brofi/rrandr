@@ -19,7 +19,9 @@ mod imp {
     use gdk::{DragAction, Key, ModifierType};
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::Signal;
-    use glib::{clone, derived_properties, object_subclass, Propagation, Properties, Value};
+    use glib::{
+        clone, derived_properties, object_subclass, Propagation, Properties, SignalHandlerId, Value,
+    };
     use gtk::prelude::{
         DrawingAreaExtManual, GestureDragExt, ListModelExt, ListModelExtManual, ObjectExt,
         StaticType, WidgetExt,
@@ -31,6 +33,7 @@ mod imp {
         gdk, glib, DrawingArea, DropTarget, EventControllerKey, EventControllerMotion,
         EventControllerScroll, EventControllerScrollFlags, GestureClick, GestureDrag,
     };
+    use x11rb::protocol::randr::Output as OutputId;
 
     use crate::data::output::Output;
     use crate::data::outputs::Outputs;
@@ -45,6 +48,7 @@ mod imp {
         pub(super) config: RefCell<Config>,
         #[property(get, set = Self::set_outputs)]
         outputs: RefCell<Outputs>,
+        output_changed_handlers: RefCell<HashMap<OutputId, (Output, Vec<SignalHandlerId>)>>,
         pub(super) screen_max_width: Cell<u16>,
         pub(super) screen_max_height: Cell<u16>,
         pub(super) selected_output: RefCell<Option<Output>>,
@@ -52,6 +56,7 @@ mod imp {
         scale: Cell<f64>,
         translate: Cell<[i16; 2]>,
         bounds: RefCell<Rect>,
+        resizing: Cell<bool>,
     }
 
     #[object_subclass]
@@ -158,29 +163,32 @@ mod imp {
     impl DrawingAreaImpl for OutputArea {
         #[allow(clippy::cast_possible_truncation)]
         fn resize(&self, w: i32, h: i32) {
+            if self.resizing.replace(true) {
+                return;
+            }
             self.parent_resize(w, h);
 
             let outputs = self.outputs.borrow();
-            let mut bounds = self.bounds.borrow_mut();
             // Translate to x = y = 0
-            *bounds = Self::get_bounds(&outputs);
+            let bounds = Self::get_bounds(&outputs);
             for output in outputs.iter::<Output>().map(Result::unwrap) {
                 let max_x =
-                    i16::try_from(self.screen_max_width.get().saturating_sub(output.width()))
+                    i16::try_from(self.screen_max_width.get().saturating_sub(output.width().get()))
                         .unwrap_or(i16::MAX);
                 let x = output.x().saturating_sub(bounds.x()).min(max_x);
                 if x != output.x() {
                     output.set_x(x);
                 }
-                let max_y =
-                    i16::try_from(self.screen_max_height.get().saturating_sub(output.height()))
-                        .unwrap_or(i16::MAX);
+                let max_y = i16::try_from(
+                    self.screen_max_height.get().saturating_sub(output.height().get()),
+                )
+                .unwrap_or(i16::MAX);
                 let y = output.y().saturating_sub(bounds.y()).min(max_y);
                 if y != output.y() {
                     output.set_y(y);
                 }
             }
-            *bounds = Self::get_bounds(&outputs);
+            let bounds = Self::get_bounds(&outputs);
 
             let scr_line_width = self.get_screen_line_width(w, h);
             self.scale.set(if bounds.width() > 0 && bounds.height() > 0 {
@@ -193,27 +201,82 @@ mod imp {
             });
             let dxy = i16::try_from(PADDING).unwrap() + scr_line_width.round() as i16;
             self.translate.set([dxy, dxy]);
+            *self.bounds.borrow_mut() = bounds;
+            self.resizing.set(false);
         }
     }
 
     impl OutputArea {
         fn set_outputs(&self, outputs: &Outputs) {
+            self.disconnect_output_handlers();
             self.outputs.replace(outputs.clone());
+            for output in outputs.iter::<Output>().map(Result::unwrap) {
+                self.connect_output_handlers(&output);
+            }
             let selected = self.selected_output.take();
             self.selected_output.replace(selected.and_then(|s| outputs.find_by_id(s.id())));
             self.resize(self.obj().width(), self.obj().height());
             self.obj().queue_draw();
         }
 
+        fn connect_output_handlers(&self, output: &Output) {
+            let resize_and_redraw = clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_: &Output| {
+                    this.resize(this.obj().width(), this.obj().height());
+                    this.obj().queue_draw();
+                }
+            );
+            let redraw = clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |_: &Output| this.obj().queue_draw()
+            );
+            let ids = vec![
+                output.connect_enabled_notify(resize_and_redraw.clone()),
+                output.connect_width_notify(resize_and_redraw.clone()),
+                output.connect_height_notify(resize_and_redraw.clone()),
+                output.connect_pos_x_notify(resize_and_redraw.clone()),
+                output.connect_pos_y_notify(resize_and_redraw),
+                output.connect_primary_notify(redraw.clone()),
+                output.connect_rotation_notify(redraw.clone()),
+                output.connect_reflection_notify(redraw),
+            ];
+            self.output_changed_handlers.borrow_mut().insert(output.id(), (output.clone(), ids));
+        }
+
+        fn disconnect_output_handler(&self, id: OutputId) {
+            if let Some((output, ids)) = self.output_changed_handlers.borrow_mut().remove(&id) {
+                for sid in ids {
+                    output.disconnect(sid);
+                }
+            }
+        }
+
+        fn disconnect_output_handlers(&self) {
+            for (output, ids) in self.output_changed_handlers.borrow_mut().drain().map(|(_, v)| v) {
+                for sid in ids {
+                    output.disconnect(sid);
+                }
+            }
+        }
+
         pub(super) fn add_output(&self, output: &Output) {
             let outputs = self.outputs.borrow();
             outputs.append(output);
+            self.connect_output_handlers(output);
             self.select(output);
+            self.resize(self.obj().width(), self.obj().height());
+            self.obj().queue_draw();
         }
 
         pub(super) fn remove_output(&self, output: &Output) {
             self.deselect();
+            self.disconnect_output_handler(output.id());
             self.outputs.borrow().remove(output.id());
+            self.resize(self.obj().width(), self.obj().height());
+            self.obj().queue_draw();
         }
 
         pub(super) fn select(&self, output: &Output) {
@@ -346,8 +409,6 @@ mod imp {
                 if new_x != output.x() || new_y != output.y() {
                     output.set_x(new_x);
                     output.set_y(new_y);
-                    self.resize(self.obj().width(), self.obj().height());
-                    self.obj().queue_draw();
                 }
             }
         }
@@ -624,8 +685,6 @@ mod imp {
                     _ => false,
                 };
                 if update_pos {
-                    self.resize(self.obj().width(), self.obj().height());
-                    self.obj().queue_draw();
                     return Propagation::Stop;
                 }
             }
@@ -700,23 +759,6 @@ impl OutputArea {
             Update::Enabled => self.imp().add_output(output),
             Update::Disabled => self.imp().remove_output(output),
             _ => (),
-        }
-        // Resize
-        match update {
-            Update::Enabled
-            | Update::Disabled
-            | Update::Resolution
-            | Update::Rotation
-            | Update::Scale
-            | Update::Position => {
-                self.imp().resize(self.width(), self.height());
-            }
-            _ => (),
-        }
-        // Redraw
-        match update {
-            Update::Refresh => (),
-            _ => self.queue_draw(),
         }
     }
 

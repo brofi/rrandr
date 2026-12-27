@@ -581,12 +581,12 @@ mod imp {
 
         fn update_max_x(&self, output: &Output) {
             self.position_entry
-                .set_max_x(Self::max_coord(self.screen_max_width.get(), output.width()));
+                .set_max_x(Self::max_coord(self.screen_max_width.get(), output.width().get()));
         }
 
         fn update_max_y(&self, output: &Output) {
             self.position_entry
-                .set_max_y(Self::max_coord(self.screen_max_height.get(), output.height()));
+                .set_max_y(Self::max_coord(self.screen_max_height.get(), output.height().get()));
         }
 
         fn on_primary_checked(&self, cb: &gtk::CheckButton) {

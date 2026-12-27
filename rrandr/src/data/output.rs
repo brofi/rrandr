@@ -60,9 +60,9 @@ mod imp {
         pub(super) scale_x: Cell<f64>,
         #[property(get, set, construct_only, default = 1.)]
         pub(super) scale_y: Cell<f64>,
-        #[property(set, construct_only)]
+        #[property(get, set, construct_only)]
         pub(super) width: Cell<U16>,
-        #[property(set, construct_only)]
+        #[property(get, set, construct_only)]
         pub(super) height: Cell<U16>,
         #[property(get, set, construct_only)]
         mm_width: Cell<u32>,
@@ -112,11 +112,11 @@ mod imp {
 
             let m = self.mode.borrow();
             let Some(mode) = m.as_ref() else {
-                if obj.width() != 0 {
+                if obj.width().get() != 0 {
                     self.width.take();
                     obj.notify_width();
                 }
-                if obj.height() != 0 {
+                if obj.height().get() != 0 {
                     self.height.take();
                     obj.notify_height();
                 }
@@ -129,12 +129,12 @@ mod imp {
             }
             .map(f64::from);
             let width = (w * self.scale_x.get()).round() as u16;
-            if width != obj.width() {
+            if width != obj.width().get() {
                 self.width.set(width.into());
                 obj.notify_width();
             }
             let height = (h * self.scale_y.get()).round() as u16;
-            if height != obj.height() {
+            if height != obj.height().get() {
                 self.height.set(height.into());
                 obj.notify_height();
             }
@@ -192,10 +192,6 @@ impl Output {
 
     pub fn set_y(&self, y: i16) { self.set_pos_y(I16::from(y)) }
 
-    pub fn width(&self) -> u16 { self.imp().width.get().get() }
-
-    pub fn height(&self) -> u16 { self.imp().height.get().get() }
-
     pub fn enable(&self) { self.enable_at(-1, -1); }
 
     pub fn enable_at(&self, x: i16, y: i16) {
@@ -229,7 +225,9 @@ impl Output {
         PPI_DEFAULT
     }
 
-    pub fn rect(&self) -> Rect { Rect::new(self.x(), self.y(), self.width(), self.height()) }
+    pub fn rect(&self) -> Rect {
+        Rect::new(self.x(), self.y(), self.width().get(), self.height().get())
+    }
 
     pub fn randr_rotation(&self) -> RRotation {
         RRotation::from(self.rotation()) | RRotation::from(self.reflection())
