@@ -61,7 +61,11 @@ mod imp {
         mode_changed_handler: RefCell<Option<SignalHandlerId>>,
         pos_changed_handlers: RefCell<[Option<SignalHandlerId>; 2]>,
         pos_modify_sids: RefCell<[Option<SourceId>; 2]>,
+        dim_changed_handlers: RefCell<[Option<SignalHandlerId>; 2]>,
         primary_changed_handler: RefCell<Option<SignalHandlerId>>,
+        rotation_changed_handler: RefCell<Option<SignalHandlerId>>,
+        reflection_changed_handler: RefCell<Option<SignalHandlerId>>,
+        scale_changed_handler: RefCell<Option<SignalHandlerId>>,
         dd_rotation_selected_handler: RefCell<Option<SignalHandlerId>>,
         dd_reflection_selected_handler: RefCell<Option<SignalHandlerId>>,
         scale_value_changed_handler: RefCell<Option<SignalHandlerId>>,
@@ -104,7 +108,11 @@ mod imp {
                 mode_changed_handler: RefCell::default(),
                 pos_changed_handlers: RefCell::default(),
                 pos_modify_sids: RefCell::default(),
+                dim_changed_handlers: RefCell::default(),
                 primary_changed_handler: RefCell::default(),
+                rotation_changed_handler: RefCell::default(),
+                reflection_changed_handler: RefCell::default(),
+                scale_changed_handler: RefCell::default(),
                 dd_rotation_selected_handler: RefCell::default(),
                 dd_reflection_selected_handler: RefCell::default(),
                 scale_value_changed_handler: RefCell::default(),
@@ -169,11 +177,9 @@ mod imp {
         fn signals() -> &'static [Signal] {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
-                vec![
-                    Signal::builder("output-changed")
-                        .param_types([Output::static_type(), Update::static_type()])
-                        .build(),
-                ]
+                vec![Signal::builder("output-changed")
+                    .param_types([Output::static_type(), Update::static_type()])
+                    .build()]
             })
         }
 
@@ -302,20 +308,8 @@ mod imp {
                 self.position_entry.set_x(&output.x().to_string());
                 self.position_entry.set_y(&output.y().to_string());
 
-                self.position_entry.set_max_x(
-                    self.screen_max_width
-                        .get()
-                        .saturating_sub(output.width())
-                        .try_into()
-                        .unwrap_or(i16::MAX),
-                );
-                self.position_entry.set_max_y(
-                    self.screen_max_height
-                        .get()
-                        .saturating_sub(output.height())
-                        .try_into()
-                        .unwrap_or(i16::MAX),
-                );
+                self.update_max_x(output);
+                self.update_max_y(output);
 
                 self.mode_selector.set_modes(Some(output.modes()));
                 self.mode_selector.set_selected_mode(output.mode());
@@ -404,20 +398,69 @@ mod imp {
                     }
                 ))),
             ]);
+            self.dim_changed_handlers.replace([
+                Some(output.connect_width_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| this.update_max_x(o)
+                ))),
+                Some(output.connect_height_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| this.update_max_y(o)
+                ))),
+            ]);
+            self.rotation_changed_handler.replace(Some(output.connect_rotation_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |o| {
+                    Self::select_pos(
+                        &this.dd_rotation,
+                        this.dd_rotation_selected_handler.borrow().as_ref(),
+                        o.rotation().into(),
+                    );
+                }
+            ))));
+            self.reflection_changed_handler.replace(Some(output.connect_reflection_notify(
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| {
+                        Self::select_pos(
+                            &this.dd_reflection,
+                            this.dd_reflection_selected_handler.borrow().as_ref(),
+                            o.reflection().into(),
+                        );
+                    }
+                ),
+            )));
+            self.scale_changed_handler.replace(Some(output.connect_scale_x_notify(clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |o| {
+                    Self::set_scale(
+                        &this.scale,
+                        this.scale_value_changed_handler.borrow().as_ref(),
+                        o.scale_x() * 100.,
+                    );
+                }
+            ))));
         }
 
         fn disconnect_output_property_handlers(&self) {
-            for handler in [
+            let handlers = [
                 self.enabled_changed_handler.take(),
                 self.mode_changed_handler.take(),
                 self.primary_changed_handler.take(),
-            ] {
-                if let (Some(output), Some(handler_id)) = (self.output.borrow().as_ref(), handler) {
-                    output.disconnect(handler_id);
-                }
-            }
-            for handler in self.pos_changed_handlers.take() {
-                if let (Some(output), Some(handler_id)) = (self.output.borrow().as_ref(), handler) {
+                self.rotation_changed_handler.take(),
+                self.reflection_changed_handler.take(),
+                self.scale_changed_handler.take(),
+            ]
+            .into_iter()
+            .chain(self.pos_changed_handlers.take())
+            .chain(self.dim_changed_handlers.take());
+            if let Some(output) = self.output.borrow().as_ref() {
+                for handler_id in handlers.flatten() {
                     output.disconnect(handler_id);
                 }
             }
@@ -557,6 +600,26 @@ mod imp {
                 );
                 self.pos_modify_sids.borrow_mut()[usize::from(axis)].replace(sid);
             }
+        }
+
+        fn update_max_x(&self, output: &Output) {
+            self.position_entry.set_max_x(
+                self.screen_max_width
+                    .get()
+                    .saturating_sub(output.width())
+                    .try_into()
+                    .unwrap_or(i16::MAX),
+            );
+        }
+
+        fn update_max_y(&self, output: &Output) {
+            self.position_entry.set_max_y(
+                self.screen_max_height
+                    .get()
+                    .saturating_sub(output.height())
+                    .try_into()
+                    .unwrap_or(i16::MAX),
+            );
         }
 
         fn on_primary_checked(&self, cb: &gtk::CheckButton) {
