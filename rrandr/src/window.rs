@@ -237,10 +237,8 @@ mod imp {
                     move |output| {
                         if this.details.output().as_ref() == Some(output) {
                             if output.enabled() {
-                                this.disabled_area.deselect();
                                 this.enabled_area.select(output);
                             } else {
-                                this.enabled_area.deselect();
                                 this.disabled_area.select(output);
                             }
                         }

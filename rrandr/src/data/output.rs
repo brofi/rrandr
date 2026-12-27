@@ -234,6 +234,7 @@ impl Output {
     }
 
     pub fn set_scale(&self, scale: f64) {
+        let _guard = self.freeze_notify();
         let imp = self.imp();
         if !nearly_eq(scale, imp.scale_x.get()) {
             imp.scale_x.set(scale);
