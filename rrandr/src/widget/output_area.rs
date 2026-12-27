@@ -405,25 +405,40 @@ mod imp {
 
                 // Calculate new position
                 let scale = self.scale.get();
-                let start = g.start_point().unwrap();
+                if scale <= 0. {
+                    return;
+                }
+                let Some(start) = g.start_point() else {
+                    return;
+                };
                 let [dx, dy] = self.translate.get().map(f64::from);
                 let mut new_x = (((start.0 + offset_x - dx) / scale) + grab[0]).round() as i16;
                 let mut new_y = (((start.1 + offset_y - dy) / scale) + grab[1]).round() as i16;
 
                 // Apply snap
                 if snap.x == 0 {
-                    if f64::from((new_x - output.x()).abs()) < snap_strength {
+                    if f64::from((i32::from(new_x) - i32::from(output.x())).unsigned_abs())
+                        < snap_strength
+                    {
                         new_x = output.x();
                     }
-                } else if f64::from(snap.x.abs()) < snap_strength {
-                    new_x = (output.x()).saturating_add(i16::try_from(snap.x).unwrap());
+                } else if f64::from(snap.x.unsigned_abs()) < snap_strength {
+                    new_x = i32::from(output.x())
+                        .saturating_add(snap.x)
+                        .clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+                        as i16;
                 }
                 if snap.y == 0 {
-                    if f64::from((new_y - output.y()).abs()) < snap_strength {
+                    if f64::from((i32::from(new_y) - i32::from(output.y())).unsigned_abs())
+                        < snap_strength
+                    {
                         new_y = output.y();
                     }
-                } else if f64::from(snap.y.abs()) < snap_strength {
-                    new_y = (output.y()).saturating_add(i16::try_from(snap.y).unwrap());
+                } else if f64::from(snap.y.unsigned_abs()) < snap_strength {
+                    new_y = i32::from(output.y())
+                        .saturating_add(snap.y)
+                        .clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+                        as i16;
                 }
 
                 // Update new position
@@ -498,8 +513,8 @@ mod imp {
 
             let step = 50.;
             let mut moved = Vec::new();
-            let mut max_loops = (f64::from(bounds.width().max(bounds.height())) / step) as u16;
-            loop {
+            let max_loops = (f64::from(bounds.width().max(bounds.height())) / step) as u16;
+            for _ in 0..max_loops {
                 for output in outputs {
                     // Current position
                     let mut r = data[&output.id()].0.clone();
@@ -577,11 +592,6 @@ mod imp {
                     break;
                 }
                 moved.clear();
-                max_loops -= 1;
-                if max_loops == 0 {
-                    // Max iterations exceeded
-                    break;
-                }
             }
             for output in outputs {
                 let x = data[&output.id()].0.x();
