@@ -30,6 +30,7 @@ mod imp {
         gdk, glib, DrawingArea, DropTarget, EventControllerKey, EventControllerMotion,
         EventControllerScroll, EventControllerScrollFlags, GestureClick, GestureDrag,
     };
+    use x11rb::protocol::randr::Output as OutputId;
 
     use crate::data::output::Output;
     use crate::data::outputs::Outputs;
@@ -43,6 +44,7 @@ mod imp {
         pub(super) config: RefCell<Config>,
         #[property(get, set = Self::set_outputs)]
         outputs: RefCell<Outputs>,
+        draw_order: RefCell<Vec<OutputId>>,
         output_changed_handlers: RefCell<Vec<(Output, Vec<SignalHandlerId>)>>,
         pub(super) screen_max_width: Cell<u16>,
         pub(super) screen_max_height: Cell<u16>,
@@ -52,6 +54,7 @@ mod imp {
         translate: Cell<[i16; 2]>,
         bounds: RefCell<Rect>,
         pub(super) resizing: Cell<bool>,
+        should_cycle: Cell<bool>,
     }
 
     #[object_subclass]
@@ -205,6 +208,8 @@ mod imp {
         fn set_outputs(&self, outputs: &Outputs) {
             self.disconnect_output_handlers();
             self.outputs.replace(outputs.clone());
+            self.draw_order
+                .replace(outputs.iter::<Output>().map(Result::unwrap).map(|o| o.id()).collect());
             for output in outputs.iter::<Output>().map(Result::unwrap) {
                 self.connect_output_handlers(&output);
             }
@@ -261,6 +266,11 @@ mod imp {
         }
 
         pub(super) fn select(&self, output: &Output) {
+            let mut order = self.draw_order.borrow_mut();
+            if let Some(pos) = order.iter().position(|&id| id == output.id()) {
+                let id = order.remove(pos);
+                order.push(id);
+            }
             self.obj().grab_focus();
             self.selected_output.replace(Some(output.clone()));
         }
@@ -280,8 +290,15 @@ mod imp {
             Rect::bounds(outputs.iter().map(Output::rect).collect())
         }
 
+        fn outputs_in_draw_order(&self) -> Vec<Output> {
+            let mut outputs = self.outputs.borrow().enabled();
+            let order = self.draw_order.borrow();
+            outputs.sort_by_key(|o| order.iter().position(|&id| id == o.id()));
+            outputs
+        }
+
         fn on_draw(&self, cr: &cairo::Context, w: i32, h: i32) {
-            let outputs = self.outputs.borrow().enabled();
+            let outputs = self.outputs_in_draw_order();
             let bounds = self.bounds.borrow();
             let scale = self.scale.get();
             let translate = self.translate.get();
@@ -318,7 +335,6 @@ mod imp {
             if let Some(output) = self.get_output_at(start_x, start_y) {
                 let scale = self.scale.get();
                 let [dx, dy] = self.translate.get().map(f64::from);
-                let outputs = self.outputs.borrow();
 
                 // Grab offset to output origin in global coordinates
                 self.grab_offset.set(Some([
@@ -326,14 +342,15 @@ mod imp {
                     f64::from(output.y()) - (start_y - dy) / scale,
                 ]));
 
+                let was_selected = self.selected_output.borrow().as_ref() == Some(&output);
+                self.should_cycle.set(was_selected);
                 self.obj().emit_by_name::<()>("output-selected", &[&output]);
-                // Push output to back, so it gets drawn last
-                outputs.push_back(&output);
                 self.select(&output);
 
                 // Update cursor
                 self.obj().set_cursor_from_name(Some("grabbing"));
             } else {
+                self.should_cycle.set(false);
                 self.deselect();
                 self.obj().emit_by_name::<()>("output-deselected", &[]);
             }
@@ -389,6 +406,7 @@ mod imp {
 
                 // Update new position
                 if new_x != output.x() || new_y != output.y() {
+                    self.should_cycle.set(false);
                     output.set_x(new_x);
                     output.set_y(new_y);
                 }
@@ -557,8 +575,18 @@ mod imp {
 
         fn on_drag_end(&self, g: &GestureDrag, offset_x: f64, offset_y: f64) {
             self.grab_offset.set(None);
-            // Update cursor
+            let should_cycle = self.should_cycle.replace(false);
             if let Some((x, y)) = g.start_point() {
+                if should_cycle {
+                    let hits = self.get_outputs_at(x, y);
+                    if hits.len() > 1 {
+                        let next = hits.last().unwrap();
+                        self.obj().emit_by_name::<()>("output-selected", &[next]);
+                        self.select(next);
+                        self.obj().queue_draw();
+                    }
+                }
+                // Update cursor
                 match self.get_output_at(x + offset_x, y + offset_y) {
                     Some(_) => self.obj().set_cursor_from_name(Some("pointer")),
                     None => self.obj().set_cursor_from_name(Some("default")),
@@ -604,6 +632,7 @@ mod imp {
 
         fn on_click(&self, _gc: &GestureClick, n_press: i32, x: f64, y: f64) {
             if n_press == 2 {
+                self.should_cycle.set(false);
                 if let Some(output) = self.get_output_at(x, y) {
                     output.set_primary(!output.primary());
                 }
@@ -667,19 +696,24 @@ mod imp {
             Propagation::Proceed
         }
 
-        fn get_output_at(&self, x: f64, y: f64) -> Option<Output> {
+        fn get_outputs_at(&self, x: f64, y: f64) -> Vec<Output> {
             let scale = self.scale.get();
             let [dx, dy] = self.translate.get();
 
-            for output in self.outputs.borrow().enabled() {
-                let mut scaled_rect = output.rect();
-                scaled_rect.scale(scale);
-                scaled_rect.translate(dx, dy);
-                if scaled_rect.contains(x, y) {
-                    return Some(output);
-                }
-            }
-            None
+            self.outputs_in_draw_order()
+                .into_iter()
+                .rev()
+                .filter(|output| {
+                    let mut scaled_rect = output.rect();
+                    scaled_rect.scale(scale);
+                    scaled_rect.translate(dx, dy);
+                    scaled_rect.contains(x, y)
+                })
+                .collect()
+        }
+
+        fn get_output_at(&self, x: f64, y: f64) -> Option<Output> {
+            self.get_outputs_at(x, y).into_iter().next()
         }
     }
 }

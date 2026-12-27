@@ -62,21 +62,6 @@ impl Outputs {
         self.items_changed(position, 0, 1);
     }
 
-    pub fn remove(&self, output_id: OutputId) -> Output {
-        let (position, removed) = {
-            let mut outputs = self.imp().0.borrow_mut();
-            let index = outputs
-                .iter()
-                .position(|other| other.id() == output_id)
-                .unwrap_or_else(|| panic!("no output {output_id}"));
-            (index.try_into().expect("ListModel should have less items"), outputs.remove(index))
-        };
-        self.items_changed(position, 1, 0);
-        removed
-    }
-
-    pub fn push_back(&self, output: &Output) { self.append(&self.remove(output.id())); }
-
     pub fn find_by_id(&self, output: OutputId) -> Option<Output> {
         self.imp().0.borrow().iter().find(|&o| o.id() == output).cloned()
     }
