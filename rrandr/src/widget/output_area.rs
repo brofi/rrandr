@@ -605,19 +605,19 @@ mod imp {
                 let move_dist = self.config.borrow().display.pos_move_dist;
                 let update_pos = match keyval {
                     Key::Up | Key::k => {
-                        selected.set_y(y - move_dist);
+                        selected.set_y(y.saturating_sub_unsigned(move_dist));
                         true
                     }
                     Key::Down | Key::j => {
-                        selected.set_y(y + move_dist);
+                        selected.set_y(y.saturating_add_unsigned(move_dist));
                         true
                     }
                     Key::Left | Key::h => {
-                        selected.set_x(x - move_dist);
+                        selected.set_x(x.saturating_sub_unsigned(move_dist));
                         true
                     }
                     Key::Right | Key::l => {
-                        selected.set_x(x + move_dist);
+                        selected.set_x(x.saturating_add_unsigned(move_dist));
                         true
                     }
                     _ => false,

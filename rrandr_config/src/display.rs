@@ -19,7 +19,7 @@ pub struct Display {
     /// HD => `snap_strength = 180`.
     pub snap_strength: Auto<f64>,
     /// Move distance when moving an output via keybindings
-    pub pos_move_dist: i16,
+    pub pos_move_dist: u16,
     /// Thickness of the output outline in px
     #[serde(deserialize_with = "finite_non_neg_f64")]
     pub output_line_width: f64,
