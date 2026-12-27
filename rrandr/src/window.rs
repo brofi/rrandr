@@ -323,7 +323,7 @@ mod imp {
                     .build();
 
                 let timeout = cfg.revert_timeout;
-                if timeout > 0 {
+                let countdown = (timeout > 0).then(|| {
                     dialog.set_message(
                         formatx!(
                             ngettext(
@@ -336,9 +336,7 @@ mod imp {
                         )
                         .expect("valid format string"),
                     );
-                    let countdown = spawn_future_local(clone!(
-                        #[weak(rename_to = window)]
-                        self,
+                    spawn_future_local(clone!(
                         #[weak]
                         dialog,
                         async move {
@@ -357,21 +355,33 @@ mod imp {
                                 timeout_future_seconds(1).await;
                             }
                             dialog.close();
-                            window.revert();
                         }
-                    ));
+                    ))
+                });
 
-                    dialog.connect_close_request(move |_| {
-                        countdown.abort();
-                        Propagation::Proceed
-                    });
-                }
+                let should_revert = Rc::new(Cell::new(true));
 
                 dialog.connect_action(clone!(
+                    #[strong]
+                    should_revert,
+                    move |_, i| if i == 0 {
+                        should_revert.set(false);
+                    }
+                ));
+
+                dialog.connect_close_request(clone!(
                     #[weak(rename_to = window)]
                     self,
-                    move |_, i| if i == 1 {
-                        window.revert();
+                    #[upgrade_or]
+                    Propagation::Proceed,
+                    move |_| {
+                        if let Some(countdown) = &countdown {
+                            countdown.abort();
+                        }
+                        if should_revert.replace(false) {
+                            window.revert();
+                        }
+                        Propagation::Proceed
                     }
                 ));
 
