@@ -57,15 +57,9 @@ mod imp {
         #[property(get, set = Self::set_output, nullable)]
         output: RefCell<Option<Output>>,
 
-        enabled_changed_handler: RefCell<Option<SignalHandlerId>>,
-        mode_changed_handler: RefCell<Option<SignalHandlerId>>,
+        output_changed_handlers: RefCell<Vec<SignalHandlerId>>,
         pos_changed_handlers: RefCell<[Option<SignalHandlerId>; 2]>,
         pos_modify_sids: RefCell<[Option<SourceId>; 2]>,
-        dim_changed_handlers: RefCell<[Option<SignalHandlerId>; 2]>,
-        primary_changed_handler: RefCell<Option<SignalHandlerId>>,
-        rotation_changed_handler: RefCell<Option<SignalHandlerId>>,
-        reflection_changed_handler: RefCell<Option<SignalHandlerId>>,
-        scale_changed_handler: RefCell<Option<SignalHandlerId>>,
         dd_rotation_selected_handler: RefCell<Option<SignalHandlerId>>,
         dd_reflection_selected_handler: RefCell<Option<SignalHandlerId>>,
         scale_value_changed_handler: RefCell<Option<SignalHandlerId>>,
@@ -104,15 +98,9 @@ mod imp {
             Self {
                 output: RefCell::default(),
 
-                enabled_changed_handler: RefCell::default(),
-                mode_changed_handler: RefCell::default(),
+                output_changed_handlers: RefCell::default(),
                 pos_changed_handlers: RefCell::default(),
                 pos_modify_sids: RefCell::default(),
-                dim_changed_handlers: RefCell::default(),
-                primary_changed_handler: RefCell::default(),
-                rotation_changed_handler: RefCell::default(),
-                reflection_changed_handler: RefCell::default(),
-                scale_changed_handler: RefCell::default(),
                 dd_rotation_selected_handler: RefCell::default(),
                 dd_reflection_selected_handler: RefCell::default(),
                 scale_value_changed_handler: RefCell::default(),
@@ -354,24 +342,69 @@ mod imp {
         }
 
         fn connect_output_property_handlers(&self, output: &Output) {
-            self.enabled_changed_handler.replace(Some(output.connect_enabled_notify(clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |o| {
-                    this.sw_enabled.set_active(o.enabled());
-                    this.update_visibility();
-                }
-            ))));
-            self.mode_changed_handler.replace(Some(output.connect_mode_notify(clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |o| this.mode_selector.set_selected_mode(o.mode())
-            ))));
-            self.primary_changed_handler.replace(Some(output.connect_primary_notify(clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |o| this.cb_primary.set_active(o.primary())
-            ))));
+            self.output_changed_handlers.replace(vec![
+                output.connect_enabled_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| {
+                        this.sw_enabled.set_active(o.enabled());
+                        this.update_visibility();
+                    }
+                )),
+                output.connect_mode_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| this.mode_selector.set_selected_mode(o.mode())
+                )),
+                output.connect_primary_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| this.cb_primary.set_active(o.primary())
+                )),
+                output.connect_width_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| this.update_max_x(o)
+                )),
+                output.connect_height_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| this.update_max_y(o)
+                )),
+                output.connect_rotation_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| {
+                        Self::select_pos(
+                            &this.dd_rotation,
+                            this.dd_rotation_selected_handler.borrow().as_ref(),
+                            o.rotation().into(),
+                        );
+                    }
+                )),
+                output.connect_reflection_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| {
+                        Self::select_pos(
+                            &this.dd_reflection,
+                            this.dd_reflection_selected_handler.borrow().as_ref(),
+                            o.reflection().into(),
+                        );
+                    }
+                )),
+                output.connect_scale_x_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |o| {
+                        Self::set_scale(
+                            &this.scale,
+                            this.scale_value_changed_handler.borrow().as_ref(),
+                            o.scale_x() * 100.,
+                        );
+                    }
+                )),
+            ]);
             self.pos_changed_handlers.replace([
                 Some(output.connect_pos_x_notify(clone!(
                     #[weak(rename_to = this)]
@@ -398,69 +431,16 @@ mod imp {
                     }
                 ))),
             ]);
-            self.dim_changed_handlers.replace([
-                Some(output.connect_width_notify(clone!(
-                    #[weak(rename_to = this)]
-                    self,
-                    move |o| this.update_max_x(o)
-                ))),
-                Some(output.connect_height_notify(clone!(
-                    #[weak(rename_to = this)]
-                    self,
-                    move |o| this.update_max_y(o)
-                ))),
-            ]);
-            self.rotation_changed_handler.replace(Some(output.connect_rotation_notify(clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |o| {
-                    Self::select_pos(
-                        &this.dd_rotation,
-                        this.dd_rotation_selected_handler.borrow().as_ref(),
-                        o.rotation().into(),
-                    );
-                }
-            ))));
-            self.reflection_changed_handler.replace(Some(output.connect_reflection_notify(
-                clone!(
-                    #[weak(rename_to = this)]
-                    self,
-                    move |o| {
-                        Self::select_pos(
-                            &this.dd_reflection,
-                            this.dd_reflection_selected_handler.borrow().as_ref(),
-                            o.reflection().into(),
-                        );
-                    }
-                ),
-            )));
-            self.scale_changed_handler.replace(Some(output.connect_scale_x_notify(clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |o| {
-                    Self::set_scale(
-                        &this.scale,
-                        this.scale_value_changed_handler.borrow().as_ref(),
-                        o.scale_x() * 100.,
-                    );
-                }
-            ))));
         }
 
         fn disconnect_output_property_handlers(&self) {
-            let handlers = [
-                self.enabled_changed_handler.take(),
-                self.mode_changed_handler.take(),
-                self.primary_changed_handler.take(),
-                self.rotation_changed_handler.take(),
-                self.reflection_changed_handler.take(),
-                self.scale_changed_handler.take(),
-            ]
-            .into_iter()
-            .chain(self.pos_changed_handlers.take())
-            .chain(self.dim_changed_handlers.take());
+            let handlers = self
+                .output_changed_handlers
+                .take()
+                .into_iter()
+                .chain(self.pos_changed_handlers.take().into_iter().flatten());
             if let Some(output) = self.output.borrow().as_ref() {
-                for handler_id in handlers.flatten() {
+                for handler_id in handlers {
                     output.disconnect(handler_id);
                 }
             }
@@ -578,21 +558,14 @@ mod imp {
                                 Axis::Y => output.y(),
                             };
                             if cur_pos != coord {
-                                let set_coord = || {
-                                    match axis {
+                                Self::with_blocked(
+                                    &output,
+                                    this.pos_changed_handlers.borrow()[usize::from(axis)].as_ref(),
+                                    || match axis {
                                         Axis::X => output.set_x(coord),
                                         Axis::Y => output.set_y(coord),
-                                    };
-                                };
-                                if let Some(handler_id) =
-                                    &this.pos_changed_handlers.borrow()[usize::from(axis)]
-                                {
-                                    output.block_signal(handler_id);
-                                    set_coord();
-                                    output.unblock_signal(handler_id);
-                                } else {
-                                    set_coord();
-                                }
+                                    },
+                                );
                                 this.notify_updated(&output, Update::Position);
                             }
                         }
@@ -602,24 +575,18 @@ mod imp {
             }
         }
 
+        fn max_coord(screen_max: u16, size: u16) -> i16 {
+            screen_max.saturating_sub(size).try_into().unwrap_or(i16::MAX)
+        }
+
         fn update_max_x(&self, output: &Output) {
-            self.position_entry.set_max_x(
-                self.screen_max_width
-                    .get()
-                    .saturating_sub(output.width())
-                    .try_into()
-                    .unwrap_or(i16::MAX),
-            );
+            self.position_entry
+                .set_max_x(Self::max_coord(self.screen_max_width.get(), output.width()));
         }
 
         fn update_max_y(&self, output: &Output) {
-            self.position_entry.set_max_y(
-                self.screen_max_height
-                    .get()
-                    .saturating_sub(output.height())
-                    .try_into()
-                    .unwrap_or(i16::MAX),
-            );
+            self.position_entry
+                .set_max_y(Self::max_coord(self.screen_max_height.get(), output.height()));
         }
 
         fn on_primary_checked(&self, cb: &gtk::CheckButton) {
@@ -633,24 +600,22 @@ mod imp {
             self.obj().emit_by_name::<()>("output-changed", &[output, &update]);
         }
 
-        fn select_pos(dd: &DropDown, hid: Option<&SignalHandlerId>, pos: u32) {
+        fn with_blocked(obj: &impl ObjectExt, hid: Option<&SignalHandlerId>, f: impl FnOnce()) {
             if let Some(hid) = hid {
-                dd.block_signal(hid);
+                obj.block_signal(hid);
             }
-            dd.set_selected(pos);
+            f();
             if let Some(hid) = hid {
-                dd.unblock_signal(hid);
+                obj.unblock_signal(hid);
             }
         }
 
+        fn select_pos(dd: &DropDown, hid: Option<&SignalHandlerId>, pos: u32) {
+            Self::with_blocked(dd, hid, || dd.set_selected(pos));
+        }
+
         fn set_scale(scale: &Scale, hid: Option<&SignalHandlerId>, value: f64) {
-            if let Some(hid) = hid {
-                scale.block_signal(hid);
-            }
-            scale.set_value(value);
-            if let Some(hid) = hid {
-                scale.unblock_signal(hid);
-            }
+            Self::with_blocked(scale, hid, || scale.set_value(value));
         }
     }
 }
