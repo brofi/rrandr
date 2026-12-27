@@ -138,6 +138,7 @@ mod imp {
         }
 
         pub(super) fn select(&self, output: &Output) {
+            self.obj().grab_focus();
             self.selected_output.replace(Some(output.clone()));
         }
 
@@ -209,7 +210,6 @@ mod imp {
         fn on_click(&self, _gc: &GestureClick, _n_press: i32, x: f64, y: f64) {
             if let Some(o) = self.get_output_at(x, y, self.obj().width(), self.obj().height()) {
                 self.select(&o);
-                self.obj().grab_focus();
                 self.obj().emit_by_name::<()>("output-selected", &[&o]);
             } else {
                 self.deselect();
