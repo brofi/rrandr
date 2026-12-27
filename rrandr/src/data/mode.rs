@@ -97,17 +97,17 @@ impl fmt::Display for Mode {
 }
 
 fn get_refresh_rate(mode_info: &ModeInfo) -> f64 {
-    let mut vtotal = mode_info.vtotal;
+    let mut vtotal = f64::from(mode_info.vtotal);
 
     if mode_info.mode_flags.contains(ModeFlag::DOUBLE_SCAN) {
-        vtotal *= 2;
+        vtotal *= 2.0;
     }
     if mode_info.mode_flags.contains(ModeFlag::INTERLACE) {
-        vtotal /= 2;
+        vtotal /= 2.0;
     }
 
-    if mode_info.htotal > 0 && vtotal > 0 {
-        f64::from(mode_info.dot_clock) / (f64::from(mode_info.htotal) * f64::from(vtotal))
+    if mode_info.htotal > 0 && vtotal > 0.0 {
+        f64::from(mode_info.dot_clock) / (f64::from(mode_info.htotal) * vtotal)
     } else {
         0.0
     }
