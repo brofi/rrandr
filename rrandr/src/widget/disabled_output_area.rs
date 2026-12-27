@@ -1,16 +1,14 @@
 use config::Config;
 use glib::subclass::types::ObjectSubclassIsExt;
 use glib::{closure_local, wrapper, Object};
-use gtk::prelude::{ObjectExt, WidgetExt};
+use gtk::prelude::ObjectExt;
 use gtk::{glib, Accessible, Buildable, ConstraintTarget, DrawingArea, Widget};
 
-use super::details_box::Update;
 use crate::data::output::Output;
 use crate::data::outputs::Outputs;
 
 mod imp {
     use std::cell::{Cell, RefCell};
-    use std::collections::HashMap;
     use std::error::Error;
     use std::sync::OnceLock;
 
@@ -23,8 +21,7 @@ mod imp {
     use glib::value::ToValue;
     use glib::{clone, derived_properties, object_subclass, Bytes, Properties, SignalHandlerId};
     use gtk::prelude::{
-        ContentProviderExtManual, DragExt, DrawingAreaExt, DrawingAreaExtManual, ListModelExt,
-        ListModelExtManual, ObjectExt, StaticType, WidgetExt,
+        DrawingAreaExt, DrawingAreaExtManual, ListModelExtManual, ObjectExt, StaticType, WidgetExt,
     };
     use gtk::subclass::drawing_area::DrawingAreaImpl;
     use gtk::subclass::prelude::DerivedObjectProperties;
@@ -34,13 +31,11 @@ mod imp {
         GestureClick,
     };
     use log::error;
-    use x11rb::protocol::randr::Output as OutputId;
 
     use crate::data::enums::{Reflection, Rotation};
     use crate::data::output::Output;
     use crate::data::outputs::Outputs;
     use crate::draw::DrawContext;
-    use crate::widget::details_box::Update;
     use crate::window::PADDING;
 
     #[derive(Default, Properties)]
@@ -49,7 +44,7 @@ mod imp {
         pub(super) config: RefCell<Config>,
         #[property(get, set = Self::set_outputs)]
         outputs: RefCell<Outputs>,
-        output_changed_handlers: RefCell<HashMap<OutputId, (Output, SignalHandlerId)>>,
+        output_changed_handlers: RefCell<Vec<(Output, SignalHandlerId)>>,
         pub(super) selected_output: RefCell<Option<Output>>,
         is_dragging: Cell<bool>,
     }
@@ -140,27 +135,28 @@ mod imp {
                 self.connect_output_handlers(&output);
             }
             let selected = self.selected_output.take();
-            self.selected_output.replace(selected.and_then(|s| outputs.find_by_id(s.id())));
+            self.selected_output.replace(
+                selected.and_then(|s| outputs.find_by_id(s.id())).filter(|o| !o.enabled()),
+            );
             self.obj().queue_draw();
         }
 
-        pub(super) fn connect_output_handlers(&self, output: &Output) {
+        fn connect_output_handlers(&self, output: &Output) {
             let sid = output.connect_enabled_notify(clone!(
                 #[weak(rename_to = this)]
                 self,
-                move |_| this.obj().queue_draw()
+                move |o| {
+                    if o.enabled() && this.selected_output.borrow().as_ref() == Some(o) {
+                        this.deselect();
+                    }
+                    this.obj().queue_draw();
+                }
             ));
-            self.output_changed_handlers.borrow_mut().insert(output.id(), (output.clone(), sid));
-        }
-
-        pub(super) fn disconnect_output_handler(&self, id: OutputId) {
-            if let Some((output, sid)) = self.output_changed_handlers.borrow_mut().remove(&id) {
-                output.disconnect(sid);
-            }
+            self.output_changed_handlers.borrow_mut().push((output.clone(), sid));
         }
 
         fn disconnect_output_handlers(&self) {
-            for (output, sid) in self.output_changed_handlers.borrow_mut().drain().map(|(_, v)| v) {
+            for (output, sid) in self.output_changed_handlers.borrow_mut().drain(..) {
                 output.disconnect(sid);
             }
         }
@@ -173,12 +169,12 @@ mod imp {
         pub(super) fn deselect(&self) { self.selected_output.replace(None); }
 
         fn on_draw(&self, cr: &cairo::Context, width: i32, height: i32) {
-            let outputs = self.outputs.borrow();
+            let outputs = self.outputs.borrow().disabled();
             let selected = self.selected_output.borrow();
             let context = DrawContext::new(cr, &self.config.borrow());
-            let [width, height] = Self::get_output_dim(width, height, outputs.n_items() as usize);
+            let [width, height] = Self::get_output_dim(width, height, outputs.len());
             let mut j: usize = 0; // separate index for closing the gaps
-            for o in outputs.iter::<Output>().map(Result::unwrap) {
+            for o in outputs {
                 if selected.is_none()
                     || selected
                         .as_ref()
@@ -257,16 +253,15 @@ mod imp {
 
         #[allow(clippy::cast_possible_truncation)]
         fn on_drag_prepare(&self, ds: &DragSource, x: f64, y: f64) -> Option<ContentProvider> {
-            let outputs = self.outputs.borrow();
+            let outputs = self.outputs.borrow().disabled();
             let width = self.obj().width();
             let height = self.obj().height();
             if let Some(o) = self.get_output_at(x, y, width, height) {
-                let [width, height] =
-                    Self::get_output_dim(width, height, outputs.n_items() as usize);
+                let [width, height] = Self::get_output_dim(width, height, outputs.len());
                 match self.create_drag_icon(width, height, &o.name(), o.product_name().as_deref()) {
                     Ok(icon) => {
-                        let [_, oy] =
-                            Self::get_output_pos(outputs.position(&o).unwrap() as usize, height);
+                        let pos = outputs.iter().position(|other| other == &o).unwrap();
+                        let [_, oy] = Self::get_output_pos(pos, height);
                         ds.set_icon(Some(&icon), x as i32, (y - f64::from(oy)) as i32);
                     }
                     Err(e) => error!("Failed to create drag icon: {e}"),
@@ -281,14 +276,7 @@ mod imp {
             self.is_dragging.set(true);
         }
 
-        fn on_drag_end(&self, _ds: &DragSource, d: &Drag, del: bool) {
-            if del {
-                if let Ok(value) = d.content().value(Output::static_type()) {
-                    if let Ok(output) = value.get::<Output>() {
-                        self.obj().update(&output, Update::Enabled);
-                    }
-                }
-            }
+        fn on_drag_end(&self, _ds: &DragSource, _d: &Drag, _del: bool) {
             self.obj().queue_draw();
             self.is_dragging.set(false);
         }
@@ -335,9 +323,9 @@ mod imp {
         }
 
         fn get_output_at(&self, x: f64, y: f64, width: i32, height: i32) -> Option<Output> {
-            let outputs = self.outputs.borrow();
-            let [width, height] = Self::get_output_dim(width, height, outputs.n_items() as usize);
-            for (i, o) in outputs.iter::<Output>().map(Result::unwrap).enumerate() {
+            let outputs = self.outputs.borrow().disabled();
+            let [width, height] = Self::get_output_dim(width, height, outputs.len());
+            for (i, o) in outputs.into_iter().enumerate() {
                 let [ox, oy] = Self::get_output_pos(i, height);
                 if x >= f64::from(ox)
                     && x <= f64::from(i32::from(ox) + i32::from(width))
@@ -377,25 +365,6 @@ impl DisabledOutputArea {
             false,
             closure_local!(|details| callback(details)),
         );
-    }
-
-    pub fn update(&self, output: &Output, update: Update) {
-        // Add/Remove
-        match update {
-            Update::Enabled => {
-                self.imp().deselect();
-                self.imp().disconnect_output_handler(output.id());
-                self.outputs().remove(output.id());
-                self.queue_draw();
-            }
-            Update::Disabled => {
-                self.outputs().append(output);
-                self.imp().connect_output_handlers(output);
-                self.imp().select(output);
-                self.queue_draw();
-            }
-            _ => (),
-        }
     }
 
     pub fn selected_output(&self) -> Option<Output> { self.imp().selected_output.borrow().clone() }

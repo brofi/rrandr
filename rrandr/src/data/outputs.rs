@@ -53,8 +53,6 @@ wrapper! {
 impl Outputs {
     pub fn new() -> Outputs { Object::new() }
 
-    pub fn first(&self) -> Option<Output> { self.imp().0.borrow().first().cloned() }
-
     pub fn append(&self, output: &Output) {
         let position = {
             let mut outputs = self.imp().0.borrow_mut();
@@ -79,22 +77,17 @@ impl Outputs {
 
     pub fn push_back(&self, output: &Output) { self.append(&self.remove(output.id())); }
 
-    pub fn index(&self, index: usize) -> Output { self.imp().0.borrow()[index].clone() }
-
-    pub fn position(&self, output: &Output) -> Option<u32> {
-        self.imp()
-            .0
-            .borrow()
-            .iter()
-            .position(|o| o == output)
-            .map(|i| i.try_into().expect("smaller position"))
-    }
-
     pub fn find_by_id(&self, output: OutputId) -> Option<Output> {
         self.imp().0.borrow().iter().find(|&o| o.id() == output).cloned()
     }
 
-    pub fn to_vec(&self) -> Vec<Output> { self.imp().0.borrow().to_vec() }
+    pub fn enabled(&self) -> Vec<Output> {
+        self.imp().0.borrow().iter().filter(|o| o.enabled()).cloned().collect()
+    }
+
+    pub fn disabled(&self) -> Vec<Output> {
+        self.imp().0.borrow().iter().filter(|o| !o.enabled()).cloned().collect()
+    }
 }
 
 impl Default for Outputs {

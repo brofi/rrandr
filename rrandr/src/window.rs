@@ -28,8 +28,7 @@ mod imp {
         Propagation, SourceId,
     };
     use gtk::prelude::{
-        GtkWindowExt, ListModelExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt,
-        WidgetExt,
+        GtkWindowExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt, WidgetExt,
     };
     use gtk::subclass::application_window::ApplicationWindowImpl;
     use gtk::subclass::widget::{
@@ -48,7 +47,7 @@ mod imp {
     use crate::data::output::Output;
     use crate::data::outputs::Outputs;
     use crate::hook::{self};
-    use crate::widget::details_box::{DetailsBox, Update};
+    use crate::widget::details_box::DetailsBox;
     use crate::widget::dialog::Dialog;
     use crate::widget::disabled_output_area::DisabledOutputArea;
     use crate::widget::icon_text::IconText;
@@ -133,15 +132,6 @@ mod imp {
             ));
             obj.add_controller(event_controller_key);
 
-            self.details.connect_output_changed(clone!(
-                #[weak(rename_to = this)]
-                self,
-                move |_, output, update| {
-                    this.enabled_area.update(output, update);
-                    this.disabled_area.update(output, update);
-                }
-            ));
-
             let gc = GestureClick::new();
             gc.connect_pressed(clone!(
                 #[weak(rename_to = this)]
@@ -187,8 +177,6 @@ mod imp {
         fn set_outputs(&self) {
             let outputs = self.randr.output_model();
             self.outputs.replace(outputs.clone());
-            let enabled = Outputs::new();
-            let disabled = Outputs::new();
             for output in outputs.iter::<Output>().map(Result::unwrap) {
                 output.connect_primary_notify(clone!(
                     #[weak(rename_to = this)]
@@ -204,14 +192,29 @@ mod imp {
                         }
                     }
                 ));
-                let on_layout_changed = clone!(
+                output.connect_enabled_notify(clone!(
                     #[weak(rename_to = this)]
                     self,
-                    move |_: &Output| this.update_layout()
+                    move |output| {
+                        if this.details.output().as_ref() == Some(output) {
+                            if output.enabled() {
+                                this.disabled_area.deselect();
+                                this.enabled_area.select(output);
+                            } else {
+                                this.enabled_area.deselect();
+                                this.disabled_area.select(output);
+                            }
+                        }
+                        this.enabled_area.apply_layout();
+                    }
+                ));
+                let on_size_changed = clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_: &Output| this.enabled_area.apply_layout()
                 );
-                output.connect_enabled_notify(on_layout_changed.clone());
-                output.connect_width_notify(on_layout_changed.clone());
-                output.connect_height_notify(on_layout_changed);
+                output.connect_width_notify(on_size_changed.clone());
+                output.connect_height_notify(on_size_changed);
                 output.connect_notify_local(
                     None,
                     clone!(
@@ -223,11 +226,6 @@ mod imp {
                         }
                     ),
                 );
-                if output.enabled() {
-                    enabled.append(&output)
-                } else {
-                    disabled.append(&output)
-                }
             }
             // Keep selection when outputs move from enabled to disabled and vice versa
             if let Some(selected) =
@@ -245,22 +243,10 @@ mod imp {
                     self.update_hsep();
                 }
             }
-            self.enabled_area.set_outputs(&enabled);
-            self.disabled_area.set_outputs(&disabled);
+            self.enabled_area.set_outputs(&outputs);
+            self.disabled_area.set_outputs(&outputs);
 
             self.xrandr.set_text(&randr::gen_xrandr_command(&outputs));
-        }
-
-        fn update_layout(&self) {
-            let enabled = Outputs::new();
-            for o in self.outputs.borrow().iter::<Output>().map(Result::unwrap) {
-                if o.enabled() {
-                    enabled.append(&o);
-                }
-            }
-            if enabled.n_items() > 1 {
-                OutputArea::mind_the_gap_and_overlap(&enabled);
-            }
         }
 
         fn on_key_pressed(
@@ -280,15 +266,11 @@ mod imp {
                         return Propagation::Proceed;
                     };
                     if let Some(output) = output {
-                        let update = if enable {
+                        if enable {
                             output.enable();
-                            Update::Enabled
                         } else {
                             output.disable();
-                            Update::Disabled
-                        };
-                        self.enabled_area.update(&output, update);
-                        self.disabled_area.update(&output, update);
+                        }
                         return Propagation::Stop;
                     }
                 }
