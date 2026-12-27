@@ -181,15 +181,18 @@ impl DrawContext {
         }) {
         } else {
             // Set absolute pixel size to height
-            let size = height * pscale;
+            let mut size = height * pscale;
             desc.set_absolute_size(size);
             layout.set_font_description(Some(&desc));
 
             // Get the actual pixel height reported by pango and scale it so it fits the
             // desired height
-            let size = size * (height / f64::from(layout.pixel_size().1));
-            desc.set_absolute_size(size);
-            layout.set_font_description(Some(&desc));
+            let h = layout.pixel_size().1;
+            if h > 0 {
+                size *= height / f64::from(h);
+                desc.set_absolute_size(size);
+                layout.set_font_description(Some(&desc));
+            }
 
             // Get the actual pixel width of the new size and scale it down so it fits the
             // width
