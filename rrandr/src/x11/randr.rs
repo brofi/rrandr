@@ -53,6 +53,7 @@ const CLIENT_VERSION: [u32; 2] = [1, 5];
 pub struct Snapshot {
     root: WindowId,
     screen_size: ScreenSize,
+    primary: OutputId,
     crtcs: HashMap<CrtcId, CrtcInfo>,
     transforms: HashMap<CrtcId, Transform>,
 }
@@ -403,6 +404,7 @@ impl Randr {
         Snapshot {
             root: self.root,
             screen_size: self.screen_size.get(),
+            primary: self.primary.get().output,
             crtcs: self.crtcs.borrow().clone(),
             transforms: self.transforms.borrow().clone(),
         }
@@ -650,12 +652,6 @@ impl Randr {
         rotation: RRotation,
         outputs: &[OutputId],
     ) -> Result<(), RandrError> {
-        if outputs.len() > 1 {
-            return Err(RandrError::Message(
-                "Attaching multiple outputs to one CRTC is not supported yet".to_owned(),
-            ));
-        }
-
         if mode == 0 && !outputs.is_empty() || mode > 0 && outputs.is_empty() {
             return Err(RandrError::Message(
                 "Output must be set if mode is set and vice versa".to_owned(),
@@ -684,42 +680,41 @@ impl Randr {
         }
 
         if !outputs.is_empty() && mode > 0 {
-            if let Some(output_info) = self.outputs.borrow().get(&outputs[0]) {
-                if !crtc_info.possible.contains(&outputs[0]) || !output_info.crtcs.contains(&crtc) {
+            if !crtc_info.rotations.contains(rotation) {
+                return Err(RandrError::Message(format!(
+                    "Rotation {rotation:#?} not valid for CRTC {crtc}"
+                )));
+            }
+            let output_infos = self.outputs.borrow();
+            for &id in outputs {
+                let Some(output_info) = output_infos.get(&id) else {
+                    return Err(RandrError::Message(format!(
+                        "Unknown output {}",
+                        self.output_label(id)
+                    )));
+                };
+                if !crtc_info.possible.contains(&id) || !output_info.crtcs.contains(&crtc) {
                     return Err(RandrError::Message(format!(
                         "Cannot attach output {} to CRTC {crtc}",
-                        self.output_label(outputs[0])
-                    )));
-                }
-                if !crtc_info.rotations.contains(rotation) {
-                    return Err(RandrError::Message(format!(
-                        "Rotation {rotation:#?} not valid for CRTC {crtc}"
+                        self.output_label(id)
                     )));
                 }
                 if !output_info.modes.contains(&mode) {
                     return Err(RandrError::Message(format!(
                         "Mode {mode} not valid for output {}",
-                        self.output_label(outputs[0])
+                        self.output_label(id)
                     )));
                 }
-            } else {
-                return Err(RandrError::Message(format!(
-                    "Unknown output {}",
-                    self.output_label(outputs[0])
-                )));
             }
         }
 
         if outputs.is_empty() {
             debug!("Disabling crtc {crtc}");
         } else {
+            let labels =
+                outputs.iter().map(|&id| self.output_label(id)).collect::<Vec<_>>().join(", ");
             debug!(
-                "Attaching output {} to CRTC {} at position +{}+{} with mode {}",
-                self.output_label(outputs[0]),
-                crtc,
-                x,
-                y,
-                mode
+                "Attaching output(s) {labels} to CRTC {crtc} at position +{x}+{y} with mode {mode}"
             );
         }
 
@@ -810,6 +805,18 @@ impl Randr {
             } else {
                 error!("No mode for CRTC {crtc_id}");
             }
+        }
+
+        if snapshot.primary == 0 {
+            debug!("Clearing primary output");
+            log_err(self.set_output_primary(0), "clear primary output");
+        } else {
+            let label = self.output_label(snapshot.primary);
+            debug!("Reverting primary output to {label}");
+            log_err(
+                self.set_output_primary(snapshot.primary),
+                &format!("revert primary output to {label}"),
+            );
         }
     }
 
