@@ -99,11 +99,9 @@ mod imp {
         fn signals() -> &'static [Signal] {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
-                vec![
-                    Signal::builder("coordinate-changed")
-                        .param_types([Axis::static_type(), I16::static_type()])
-                        .build(),
-                ]
+                vec![Signal::builder("coordinate-changed")
+                    .param_types([Axis::static_type(), I16::static_type()])
+                    .build()]
             })
         }
 
@@ -190,7 +188,7 @@ mod imp {
                 if coord.to_string() == new_text {
                     self.insert_text(text, position, axis);
                 } else if coord.to_string() != self.entries[usize::from(axis)].text() {
-                    self.entries[usize::from(axis)].set_text(&coord.to_string());
+                    self.set_text(&coord.to_string(), axis);
                 }
                 self.obj().emit_by_name::<()>("coordinate-changed", &[&axis, &I16::from(coord)]);
             } else if self.entries[usize::from(axis)].text().is_empty() {
@@ -212,7 +210,7 @@ mod imp {
                 if coord.to_string() == new_text {
                     self.delete_text(start_pos, end_pos, axis);
                 } else {
-                    self.entries[usize::from(axis)].set_text(&coord.to_string());
+                    self.set_text(&coord.to_string(), axis);
                 }
                 self.obj().emit_by_name::<()>("coordinate-changed", &[&axis, &I16::from(coord)]);
             } else {
