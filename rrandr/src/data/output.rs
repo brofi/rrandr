@@ -1,5 +1,6 @@
 use glib::{wrapper, Object};
 use gtk::glib;
+use gtk::prelude::ObjectExt;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
 use x11rb::protocol::randr::{Output as OutputId, Rotation as RRotation};
 
@@ -198,13 +199,15 @@ impl Output {
     pub fn enable(&self) { self.enable_at(-1, -1); }
 
     pub fn enable_at(&self, x: i16, y: i16) {
-        self.set_enabled(true);
+        let _guard = self.freeze_notify();
         self.set_mode(Some(self.modes().first().expect("has mode")));
         self.set_x(x);
         self.set_y(y);
+        self.set_enabled(true);
     }
 
     pub fn disable(&self) {
+        let _guard = self.freeze_notify();
         self.set_enabled(false);
         self.set_primary(false);
         self.set_x(0);
