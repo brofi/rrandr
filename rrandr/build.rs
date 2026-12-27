@@ -1,7 +1,6 @@
-use core::panic;
 use std::env::var;
-use std::fs::{self, create_dir_all, File};
-use std::io::{ErrorKind, Read};
+use std::fs::{self, create_dir_all};
+use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::Path;
 use std::process::Command;
@@ -16,38 +15,30 @@ fn main() {
     );
     println!("cargo::rustc-env=RRANDR_COPYRIGHT_NOTICE={}", copyright_notice());
 
-    match var("DEBUG") {
-        Ok(v) => {
-            if v.parse::<bool>().is_ok_and(|b| b) {
-                gen_translation_template();
-                gen_config();
-                gen_readme();
-                println!(
-                    "cargo::rustc-env=RRANDR_LOCALE_DIR={}",
-                    Path::new("target/po").to_str().unwrap()
-                );
-            } else {
-                println!(
-                    "cargo::rustc-env=RRANDR_LOCALE_DIR={}",
-                    Path::new(&var("LOCALEDIR").unwrap_or("/usr/share/locale".to_owned()))
-                        .to_str()
-                        .unwrap()
-                );
-            }
-        }
-        Err(_) => panic!("Invalid environment variable 'DEBUG'"),
-    }
-    compile_translations();
+    let po_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root exists")
+        .join("target/po");
+    let locale_dir = if var("PROFILE").as_deref() == Ok("debug") {
+        gen_translation_template();
+        gen_config();
+        gen_readme();
+        po_dir.to_str().expect("UTF-8 path").to_owned()
+    } else {
+        println!("cargo::rerun-if-env-changed=LOCALEDIR");
+        var("LOCALEDIR").unwrap_or_else(|_| "/usr/share/locale".to_owned())
+    };
+    println!("cargo::rustc-env=RRANDR_LOCALE_DIR={locale_dir}");
+    compile_translations(&po_dir);
     gen_desktop_entry();
 }
 
-fn compile_translations() {
+fn compile_translations(po_dir: &Path) {
+    println!("cargo::rerun-if-changed=po/LINGUAS");
     let pkg_name = env!("CARGO_PKG_NAME");
-    let mut linguas = File::open("po/LINGUAS").expect("LINGUAS file exists");
-    let mut buf = String::new();
-    linguas.read_to_string(&mut buf).expect("LINGUAS file is valid UTF-8");
-    for lang in buf.lines() {
-        let out_dir = Path::new("../target/po").join(lang).join("LC_MESSAGES");
+    for lang in read_list_file("po/LINGUAS") {
+        println!("cargo::rerun-if-changed=po/{lang}.po");
+        let out_dir = po_dir.join(&lang).join("LC_MESSAGES");
         create_dir_all(&out_dir).expect("create output directories");
         let mut compile_po = Command::new("msgfmt");
         compile_po
@@ -64,6 +55,7 @@ fn gen_desktop_entry() {
     entry.set_extension("desktop");
     gen_desktop.arg(format!("--output-file={}", entry.to_str().unwrap()));
     entry.set_extension("desktop.in");
+    println!("cargo::rerun-if-changed={}", entry.to_str().unwrap());
     gen_desktop.arg(format!("--template={}", entry.to_str().unwrap()));
     gen_desktop.args(["-d", "po"]);
     check_cmd(&mut gen_desktop);
@@ -71,22 +63,70 @@ fn gen_desktop_entry() {
 
 fn copyright_notice() -> String {
     let from = 2024;
-    let to = time::OffsetDateTime::now_utc().year();
-    let years = if to > from { format!("{}-{}", from, to) } else { from.to_string() };
-    format!("Copyright (C) {} {}.", years, copyright_holder())
+    let to = git_commit_year().or_else(source_date_epoch_year).unwrap_or(from);
+    let years = if to > from { format!("{from}-{to}") } else { from.to_string() };
+    format!("Copyright (C) {years} {}.", copyright_holder())
+}
+
+fn git_commit_year() -> Option<u32> {
+    let out = Command::new("git")
+        .args(["log", "-1", "--format=%cd", "--date=format:%Y"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+}
+
+fn source_date_epoch_year() -> Option<u32> {
+    println!("cargo::rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    let secs: i64 = var("SOURCE_DATE_EPOCH").ok()?.parse().ok().filter(|&s| s >= 0)?;
+    // Howard Hinnant's civil_from_days: convert Unix seconds to UTC Gregorian year.
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    u32::try_from(y + i64::from(m <= 2)).ok()
 }
 
 fn copyright_holder() -> String {
-    let authors = env!("CARGO_PKG_AUTHORS").split(':').collect::<Vec<_>>();
-    authors[0].split("<").collect::<Vec<_>>()[0].trim().to_owned()
+    env!("CARGO_PKG_AUTHORS")
+        .split(':')
+        .next()
+        .unwrap()
+        .split('<')
+        .next()
+        .unwrap()
+        .trim()
+        .to_owned()
+}
+
+fn read_list_file(path: &str) -> Vec<String> {
+    fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("failed to read {path}: {e}"))
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn gen_translation_template() {
+    println!("cargo::rerun-if-changed=po/POTFILES.in");
+    for file in read_list_file("po/POTFILES.in") {
+        println!("cargo::rerun-if-changed={file}");
+    }
     let pkg_name = env!("CARGO_PKG_NAME");
-    let out = Path::new("po").join(env!("CARGO_PKG_NAME").to_owned() + ".pot");
+    let out = Path::new("po").join(format!("{pkg_name}.pot"));
 
     let mut gen_pot = Command::new("xgettext");
     gen_pot
+        .arg("--from-code=UTF-8")
         .arg("--files-from=po/POTFILES.in")
         .arg(format!("--output={}", out.to_str().unwrap()))
         .args(["--add-comments", "--sort-by-file"])
@@ -107,39 +147,46 @@ fn check_cmd(cmd: &mut Command) {
         }
         Err(error) => match error.kind() {
             ErrorKind::NotFound => panic!("{prog} not available"),
-            _ => panic!("{prog} failed to run"),
+            _ => panic!("{prog} failed to run: {error}"),
         },
     }
 }
 
 fn gen_config() {
-    if let Ok(contents) = toml::to_string(&Config::default()) {
-        fs::write(Path::new("src/res/rrandr.toml"), contents).expect("should write default config");
+    let path = Path::new("src/res/rrandr.toml");
+    let contents =
+        toml::to_string(&Config::default()).expect("default config should serialize to TOML");
+    if fs::read_to_string(path).ok().as_deref() != Some(contents.as_str()) {
+        fs::write(path, contents).expect("should write default config");
     }
 }
 
 fn gen_readme() {
     let readme = Path::new("../README.md");
     if let Ok(mut contents) = fs::read_to_string(readme) {
-        replace_mark("mark_config", &mut contents, &Config::to_markdown_table("", 3));
-        fs::write(readme, contents).unwrap_or_else(|_| panic!("should write {:#?}", readme));
+        if replace_mark("mark_config", &mut contents, &Config::to_markdown_table("", 3)) {
+            fs::write(readme, contents).unwrap_or_else(|_| panic!("should write {:#?}", readme));
+        }
     }
 }
 
-fn replace_mark(name: &str, contents: &mut String, replace_with: &str) {
+fn replace_mark(name: &str, contents: &mut String, replace_with: &str) -> bool {
     if let Some(range) = md_mark_range(name, contents) {
-        let replace_with = String::from("\n\n") + replace_with + "\n";
-        contents.replace_range(range, &replace_with);
+        let replace_with = format!("\n\n{replace_with}\n");
+        if &contents[range.clone()] != replace_with {
+            contents.replace_range(range, &replace_with);
+            return true;
+        }
     }
+    false
 }
 
 fn md_mark_range(name: &str, contents: &str) -> Option<Range<usize>> {
     let start_mark = md_mark(name);
-    let end_mark = md_mark(&(String::from("/") + name));
-    if let (Some(start), Some(end)) = (contents.find(&start_mark), contents.find(&end_mark)) {
-        return Some(start + start_mark.len()..end);
-    }
-    None
+    let end_mark = md_mark(&format!("/{name}"));
+    let start = contents.find(&start_mark)? + start_mark.len();
+    let end = start + contents[start..].find(&end_mark)?;
+    Some(start..end)
 }
 
 fn md_mark(name: &str) -> String { format!("[//]: # (<{}>)", name) }

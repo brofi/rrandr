@@ -30,5 +30,4 @@ x11rb = { version = "0.13.1", features = [
 [build-dependencies]
 config = { path = "../rrandr_config", package = "rrandr_config" }
 glib-build-tools = "0.21.0"
-time = "0.3.36"
 toml = "0.8.14"
