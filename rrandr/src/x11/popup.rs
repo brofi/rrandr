@@ -151,8 +151,10 @@ fn create_popup_windows(
         let ratio = config.popup.ratio;
         let spacing = f64::from(config.popup.spacing);
 
-        let spacing_x = ((spacing * ppmm[0]).round() as u16).min(crtc_info.width / 2 - 1);
-        let spacing_y = ((spacing * ppmm[1]).round() as u16).min(crtc_info.height / 2 - 1);
+        let spacing_x =
+            ((spacing * ppmm[0]).round() as u16).min((crtc_info.width / 2).saturating_sub(1));
+        let spacing_y =
+            ((spacing * ppmm[1]).round() as u16).min((crtc_info.height / 2).saturating_sub(1));
 
         let width = (f64::from(crtc_info.width) * ratio)
             .round()
@@ -187,7 +189,7 @@ fn create_popup_windows(
 }
 
 pub fn show_popup_windows(cfg: &Config, btn: &Button) {
-    let timeout = Duration::from_secs_f32(cfg.popup.timeout);
+    let timeout = Duration::try_from_secs_f32(cfg.popup.timeout).unwrap_or(Duration::MAX);
     spawn_future_local(clone!(
         #[strong]
         cfg,
