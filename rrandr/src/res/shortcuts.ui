@@ -108,6 +108,25 @@
                 <property name="shortcut-type">gesture</property>
               </object>
             </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Cycle overlapping outputs</property>
+                <property name="subtitle" translatable="yes">Click selected output</property>
+                <property name="shortcut-type">gesture</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Select next output</property>
+                <property name="accelerator">Tab</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Select previous output</property>
+                <property name="accelerator">&lt;Shift&gt;Tab</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
@@ -117,6 +136,18 @@
               <object class="GtkShortcutsShortcut">
                 <property name="title" translatable="yes">Enable selected output</property>
                 <property name="accelerator">Delete</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Select next output</property>
+                <property name="accelerator">Tab</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Select previous output</property>
+                <property name="accelerator">&lt;Shift&gt;Tab</property>
               </object>
             </child>
           </object>

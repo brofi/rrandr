@@ -3,6 +3,7 @@
 use cairo::{Context, LineCap, LineJoin, Matrix, Operator, Rectangle};
 use config::data::enums::BorderStyle;
 use config::Config;
+use gtk::gdk;
 use gtk::prelude::GdkCairoContextExt;
 use pango::ffi::PANGO_SCALE;
 use pango::{Alignment, FontDescription, Layout};
@@ -55,7 +56,7 @@ impl DrawContext {
         self.cairo.stroke().unwrap();
     }
 
-    pub fn draw_selected_output(&self, rect: &Rectangle) {
+    pub fn draw_selected_output(&self, rect: &Rectangle, focused: bool) {
         let line_width = self
             .config
             .display
@@ -67,7 +68,11 @@ impl DrawContext {
             rect.width() - line_width,
             rect.height() - line_width,
         );
-        self.cairo.set_source_color(&self.config.display_selection_color().into());
+        let mut color: gdk::RGBA = self.config.display_selection_color().into();
+        if !focused {
+            color.set_alpha(color.alpha() * 0.4);
+        }
+        self.cairo.set_source_color(&color);
         self.set_stroke_style(self.config.display.selection_line_style, line_width);
         self.cairo.stroke().unwrap();
     }

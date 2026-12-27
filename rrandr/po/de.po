@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: rrandr 0.2.0\n"
 "Report-Msgid-Bugs-To: https://github.com/brofi/rrandr/issues\n"
-"POT-Creation-Date: 2026-12-26 15:15+0100\n"
-"PO-Revision-Date: 2026-12-26 15:26+0100\n"
+"POT-Creation-Date: 2026-12-27 23:18+0100\n"
+"PO-Revision-Date: 2026-12-27 23:47+0100\n"
 "Last-Translator: Andreas Becker <brofi.archlinux@gmail.com>\n"
 "Language-Team: German\n"
 "Language: de\n"
@@ -30,7 +30,7 @@ msgstr "RRandR"
 msgid "Display Settings"
 msgstr "Anzeigeeinstellungen"
 
-#: src/res/rrandr.desktop.in:6 src/window.rs:427
+#: src/res/rrandr.desktop.in:6 src/window.rs:480
 msgid "A graphical interface to the RandR X Window System extension"
 msgstr "Eine grafische Schnittstelle zur RandR Erweiterung des X Window Systems"
 
@@ -99,7 +99,7 @@ msgstr "Ausgewählten Bildschirm nach rechts verschieben"
 msgid "Disable selected output"
 msgstr "Ausgewählten Bildschirm deaktivieren"
 
-#: src/res/shortcuts.ui:92 src/widget/details_box.rs:126
+#: src/res/shortcuts.ui:92 src/widget/details_box.rs:115
 msgid "Set as primary"
 msgstr "Als primären Bildschirm festlegen"
 
@@ -123,11 +123,27 @@ msgstr "Vorheriger Modus"
 msgid "Mouse wheel up"
 msgstr "Mausrad hoch"
 
-#: src/res/shortcuts.ui:115
+#: src/res/shortcuts.ui:113
+msgid "Cycle overlapping outputs"
+msgstr "Überlappende Bildschirme durchschalten"
+
+#: src/res/shortcuts.ui:114
+msgid "Click selected output"
+msgstr "Ausgewählten Bildschirm anklicken"
+
+#: src/res/shortcuts.ui:120 src/res/shortcuts.ui:143
+msgid "Select next output"
+msgstr "Nächsten Bildschirm auswählen"
+
+#: src/res/shortcuts.ui:126 src/res/shortcuts.ui:149
+msgid "Select previous output"
+msgstr "Vorherigen Bildschirm auswählen"
+
+#: src/res/shortcuts.ui:134
 msgid "Disabled output view"
 msgstr "Ansicht deaktivierter Bildschirme"
 
-#: src/res/shortcuts.ui:118
+#: src/res/shortcuts.ui:137
 msgid "Enable selected output"
 msgstr "Ausgewählten Bildschirm aktivieren"
 
@@ -167,92 +183,92 @@ msgstr "Ü_bernehmen"
 msgid "_Reset"
 msgstr "_Verwerfen"
 
-#: src/widget/details_box.rs:98 src/widget/details_box.rs:151
-#: src/widget/details_box.rs:446
+#: src/widget/details_box.rs:89 src/widget/details_box.rs:140
+#: src/widget/details_box.rs:453
 msgid "Advanced"
 msgstr "Erweitert"
 
-#: src/widget/details_box.rs:123
+#: src/widget/details_box.rs:112
 msgid "Enable/disable"
 msgstr "Aktivieren/deaktivieren"
 
-#: src/widget/details_box.rs:128
+#: src/widget/details_box.rs:117
 msgctxt "Rotation"
 msgid "Normal"
 msgstr "Normal"
 
 #. Translators: Rotate 270 degrees
-#: src/widget/details_box.rs:130
+#: src/widget/details_box.rs:119
 msgid "Left"
 msgstr "Links"
 
 #. Translators: Rotate 90 degrees
-#: src/widget/details_box.rs:132
+#: src/widget/details_box.rs:121
 msgid "Right"
 msgstr "Rechts"
 
 #. Translators: Rotate 180 degrees
-#: src/widget/details_box.rs:134
+#: src/widget/details_box.rs:123
 msgid "Inverted"
 msgstr "Invertiert"
 
-#: src/widget/details_box.rs:137
+#: src/widget/details_box.rs:126
 msgctxt "Reflection"
 msgid "Normal"
 msgstr "Normal"
 
 #. Translators: Horizontal reflection
-#: src/widget/details_box.rs:139
+#: src/widget/details_box.rs:128
 msgid "Horizontal"
 msgstr "Horizontal"
 
 #. Translators: Vertical reflection
-#: src/widget/details_box.rs:141
+#: src/widget/details_box.rs:130
 msgid "Vertical"
 msgstr "Vertikal"
 
 #. Translators: Horizontal and vertical reflection
-#: src/widget/details_box.rs:143
+#: src/widget/details_box.rs:132
 msgid "Both"
 msgstr "Beides"
 
 #. Output status
-#: src/widget/details_box.rs:192
+#: src/widget/details_box.rs:170
 msgid "Enabled"
 msgstr "Aktiv"
 
 #. Output mode consisting of resolution and refresh rate
-#: src/widget/details_box.rs:198
+#: src/widget/details_box.rs:176
 msgid "Mode"
 msgstr "Modus"
 
 #. Output position consisting of X and Y coordinate
-#: src/widget/details_box.rs:204
+#: src/widget/details_box.rs:182
 msgid "Position"
 msgstr "Position"
 
 #. Primary output status
-#: src/widget/details_box.rs:210
+#: src/widget/details_box.rs:188
 msgid "Primary"
 msgstr "Primär"
 
-#: src/widget/details_box.rs:215
+#: src/widget/details_box.rs:193
 msgid "Rotate"
 msgstr "Rotieren"
 
-#: src/widget/details_box.rs:220
+#: src/widget/details_box.rs:198
 msgid "Reflect"
 msgstr "Spiegeln"
 
-#: src/widget/details_box.rs:225
+#: src/widget/details_box.rs:203
 msgid "Scale"
 msgstr "Skalieren"
 
-#: src/widget/details_box.rs:446
+#: src/widget/details_box.rs:453
 msgid "Basic"
 msgstr "Kompakt"
 
-#: src/widget/dialog.rs:136
+#: src/widget/dialog.rs:141
 msgid "_Close"
 msgstr "_Schließen"
 
@@ -272,60 +288,60 @@ msgstr "Horizontale Position"
 msgid "Vertical position"
 msgstr "Vertikale Position"
 
-#: src/window.rs:156 src/window.rs:449
+#: src/window.rs:146 src/window.rs:502
 msgid "Hide xrandr command"
 msgstr "Xrandr Befehl verbergen"
 
-#: src/window.rs:158 src/window.rs:451
+#: src/window.rs:148 src/window.rs:504
 msgid "Show xrandr command"
 msgstr "Xrandr Befehl anzeigen"
 
-#: src/window.rs:333
+#: src/window.rs:376
 msgid "Confirm changes"
 msgstr "Änderungen bestätigen"
 
-#: src/window.rs:334
+#: src/window.rs:377
 msgid "Keep changes?"
 msgstr "Änderungen behalten?"
 
-#: src/window.rs:335
+#: src/window.rs:378
 msgid "_Keep"
 msgstr "_Behalten"
 
-#: src/window.rs:335
+#: src/window.rs:378
 msgid "_Revert"
 msgstr "_Zurücksetzen"
 
-#: src/window.rs:336
+#: src/window.rs:379
 msgid "Keep changes"
 msgstr "Änderungen behalten"
 
-#: src/window.rs:336
+#: src/window.rs:379
 msgid "Revert changes"
 msgstr "Änderungen zurücksetzen"
 
 #. Translators: '{}' gets replaced with the number of seconds left.
-#: src/window.rs:345 src/window.rs:363
+#: src/window.rs:388 src/window.rs:404
 #, rust-format
 msgid "Reverting in {} second"
 msgid_plural "Reverting in {} seconds"
 msgstr[0] "Zurücksetzen in {} Sekunde"
 msgstr[1] "Zurücksetzen in {} Sekunden"
 
-#: src/window.rs:399 src/window.rs:400
+#: src/window.rs:452 src/window.rs:453
 msgid "Failure"
 msgstr "Fehler"
 
-#: src/window.rs:401
+#: src/window.rs:454
 msgid "Changes have been reverted."
 msgstr "Änderungen wurden zurückgesetzt."
 
-#: src/window.rs:428
+#: src/window.rs:481
 msgid "Repository"
 msgstr "Projektarchiv"
 
 #. Translators: Add your name and email address to the translation (one translator
 #. per line).
-#: src/window.rs:435
+#: src/window.rs:488
 msgid "translator-credits"
 msgstr "Andreas Becker <brofi.archlinux@gmail.com>"

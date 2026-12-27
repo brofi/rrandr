@@ -27,8 +27,9 @@ mod imp {
     use gtk::subclass::prelude::{DerivedObjectProperties, ObjectSubclass, ObjectSubclassExt};
     use gtk::subclass::widget::WidgetImpl;
     use gtk::{
-        gdk, glib, DrawingArea, DropTarget, EventControllerKey, EventControllerMotion,
-        EventControllerScroll, EventControllerScrollFlags, GestureClick, GestureDrag,
+        gdk, glib, DirectionType, DrawingArea, DropTarget, EventControllerKey,
+        EventControllerMotion, EventControllerScroll, EventControllerScrollFlags, GestureClick,
+        GestureDrag,
     };
     use x11rb::protocol::randr::Output as OutputId;
 
@@ -36,6 +37,7 @@ mod imp {
     use crate::data::outputs::Outputs;
     use crate::draw::DrawContext;
     use crate::math::{Point, Rect};
+    use crate::widget::{output_for_tab, try_focus_output_area};
     use crate::window::PADDING;
 
     #[derive(Default, Properties)]
@@ -81,6 +83,7 @@ mod imp {
             self.parent_constructed();
             let obj = self.obj();
             obj.set_focusable(true);
+            obj.connect_has_focus_notify(WidgetExt::queue_draw);
 
             obj.set_draw_func(clone!(
                 #[weak(rename_to = this)]
@@ -150,13 +153,20 @@ mod imp {
                 #[weak(rename_to = this)]
                 self,
                 #[upgrade_or_panic]
-                move |eck, keyval, keycode, state| this.on_key_pressed(eck, keyval, keycode, state)
+                move |_eck, keyval, _keycode, state| this.on_key_pressed(keyval, state)
             ));
-            self.obj().add_controller(event_controller_key);
+            obj.add_controller(event_controller_key);
         }
     }
 
-    impl WidgetImpl for OutputArea {}
+    impl WidgetImpl for OutputArea {
+        fn focus(&self, direction: DirectionType) -> bool {
+            let outputs = self.outputs_in_tab_order();
+            try_focus_output_area(&outputs, self.obj().has_focus(), direction, |o| {
+                self.select_and_notify(o)
+            })
+        }
+    }
 
     impl DrawingAreaImpl for OutputArea {
         #[allow(clippy::cast_possible_truncation)]
@@ -277,6 +287,12 @@ mod imp {
 
         pub(super) fn deselect(&self) { self.selected_output.replace(None); }
 
+        fn select_and_notify(&self, output: &Output) {
+            self.obj().emit_by_name::<()>("output-selected", &[output]);
+            self.select(output);
+            self.obj().queue_draw();
+        }
+
         fn get_screen_line_width(&self, w: i32, h: i32, n_enabled: usize) -> f64 {
             if n_enabled > 1 {
                 let max = 0_f64.max((f64::from(w.min(h)) - 2. * f64::from(PADDING)) / 2.);
@@ -297,6 +313,12 @@ mod imp {
             outputs
         }
 
+        fn outputs_in_tab_order(&self) -> Vec<Output> {
+            let mut outputs = self.outputs.borrow().enabled();
+            outputs.sort_by_key(|o| (o.x(), o.y(), o.id()));
+            outputs
+        }
+
         fn on_draw(&self, cr: &cairo::Context, w: i32, h: i32) {
             let outputs = self.outputs_in_draw_order();
             let bounds = self.bounds.borrow();
@@ -312,7 +334,7 @@ mod imp {
                 context.draw_output(&output_rect);
                 if let Some(selected) = self.selected_output.borrow().as_ref() {
                     if o == *selected {
-                        context.draw_selected_output(&output_rect);
+                        context.draw_selected_output(&output_rect, self.obj().has_focus());
                     }
                 }
                 let mut name = o.name();
@@ -580,10 +602,7 @@ mod imp {
                 if should_cycle {
                     let hits = self.get_outputs_at(x, y);
                     if hits.len() > 1 {
-                        let next = hits.last().unwrap();
-                        self.obj().emit_by_name::<()>("output-selected", &[next]);
-                        self.select(next);
-                        self.obj().queue_draw();
+                        self.select_and_notify(hits.last().unwrap());
                     }
                 }
                 // Update cursor
@@ -660,13 +679,20 @@ mod imp {
             Propagation::Proceed
         }
 
-        fn on_key_pressed(
-            &self,
-            _eck: &EventControllerKey,
-            keyval: Key,
-            _keycode: u32,
-            _state: ModifierType,
-        ) -> Propagation {
+        fn on_key_pressed(&self, keyval: Key, state: ModifierType) -> Propagation {
+            if matches!(keyval, Key::Tab | Key::ISO_Left_Tab) {
+                let next = output_for_tab(
+                    &self.outputs_in_tab_order(),
+                    self.selected_output.borrow().as_ref(),
+                    keyval,
+                    state,
+                );
+                if let Some(next) = next {
+                    self.select_and_notify(&next);
+                    return Propagation::Stop;
+                }
+                return Propagation::Proceed;
+            }
             if let Some(selected) = self.selected_output.borrow().as_ref() {
                 let [x, y] = [selected.x(), selected.y()];
                 let move_dist = self.config.borrow().display.pos_move_dist;

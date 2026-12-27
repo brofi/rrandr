@@ -13,13 +13,18 @@ mod imp {
     use std::sync::OnceLock;
 
     use config::Config;
-    use gdk::{ContentProvider, Drag, DragAction, MemoryFormat, MemoryTexture, Paintable};
+    use gdk::{
+        ContentProvider, Drag, DragAction, Key, MemoryFormat, MemoryTexture, ModifierType,
+        Paintable,
+    };
     use glib::object::IsA;
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
     use glib::subclass::Signal;
     use glib::value::ToValue;
-    use glib::{clone, derived_properties, object_subclass, Bytes, Properties, SignalHandlerId};
+    use glib::{
+        clone, derived_properties, object_subclass, Bytes, Propagation, Properties, SignalHandlerId,
+    };
     use gtk::prelude::{
         DrawingAreaExt, DrawingAreaExtManual, ListModelExtManual, ObjectExt, StaticType, WidgetExt,
     };
@@ -27,8 +32,8 @@ mod imp {
     use gtk::subclass::prelude::DerivedObjectProperties;
     use gtk::subclass::widget::WidgetImpl;
     use gtk::{
-        gdk, glib, DragSource, DrawingArea, DropControllerMotion, EventControllerMotion,
-        GestureClick,
+        gdk, glib, DirectionType, DragSource, DrawingArea, DropControllerMotion,
+        EventControllerKey, EventControllerMotion, GestureClick,
     };
     use log::error;
 
@@ -36,6 +41,7 @@ mod imp {
     use crate::data::output::Output;
     use crate::data::outputs::Outputs;
     use crate::draw::DrawContext;
+    use crate::widget::{output_for_tab, try_focus_output_area};
     use crate::window::PADDING;
 
     #[derive(Default, Properties)]
@@ -75,6 +81,7 @@ mod imp {
 
             obj.set_focusable(true);
             obj.set_content_width(150);
+            obj.connect_has_focus_notify(WidgetExt::queue_draw);
 
             obj.set_draw_func(clone!(
                 #[weak(rename_to = this)]
@@ -120,10 +127,26 @@ mod imp {
             let drop_controller_motion = DropControllerMotion::new();
             drop_controller_motion.connect_motion(Self::on_drop_motion);
             obj.add_controller(drop_controller_motion);
+
+            let event_controller_key = EventControllerKey::new();
+            event_controller_key.connect_key_pressed(clone!(
+                #[weak(rename_to = this)]
+                self,
+                #[upgrade_or_panic]
+                move |_eck, keyval, _keycode, state| this.on_key_pressed(keyval, state)
+            ));
+            obj.add_controller(event_controller_key);
         }
     }
 
-    impl WidgetImpl for DisabledOutputArea {}
+    impl WidgetImpl for DisabledOutputArea {
+        fn focus(&self, direction: DirectionType) -> bool {
+            let outputs = self.outputs.borrow().disabled();
+            try_focus_output_area(&outputs, self.obj().has_focus(), direction, |o| {
+                self.select_and_notify(o)
+            })
+        }
+    }
 
     impl DrawingAreaImpl for DisabledOutputArea {}
 
@@ -168,6 +191,12 @@ mod imp {
 
         pub(super) fn deselect(&self) { self.selected_output.replace(None); }
 
+        fn select_and_notify(&self, output: &Output) {
+            self.obj().emit_by_name::<()>("output-selected", &[output]);
+            self.select(output);
+            self.obj().queue_draw();
+        }
+
         fn on_draw(&self, cr: &cairo::Context, width: i32, height: i32) {
             let outputs = self.outputs.borrow().disabled();
             let selected = self.selected_output.borrow();
@@ -197,7 +226,7 @@ mod imp {
                     );
                     if let Some(s) = selected.as_ref() {
                         if s.id() == o.id() {
-                            context.draw_selected_output(&rect);
+                            context.draw_selected_output(&rect, self.obj().has_focus());
                         }
                     }
                     j += 1;
@@ -233,13 +262,12 @@ mod imp {
 
         fn on_click(&self, _gc: &GestureClick, _n_press: i32, x: f64, y: f64) {
             if let Some(o) = self.get_output_at(x, y, self.obj().width(), self.obj().height()) {
-                self.select(&o);
-                self.obj().emit_by_name::<()>("output-selected", &[&o]);
+                self.select_and_notify(&o);
             } else {
                 self.deselect();
                 self.obj().emit_by_name::<()>("output-deselected", &[]);
+                self.obj().queue_draw();
             }
-            self.obj().queue_draw();
         }
 
         fn on_motion(&self, _ecm: &EventControllerMotion, x: f64, y: f64) {
@@ -250,6 +278,20 @@ mod imp {
         }
 
         fn on_drop_motion(_dcm: &DropControllerMotion, _x: f64, _y: f64) {}
+
+        fn on_key_pressed(&self, keyval: Key, state: ModifierType) -> Propagation {
+            let next = output_for_tab(
+                &self.outputs.borrow().disabled(),
+                self.selected_output.borrow().as_ref(),
+                keyval,
+                state,
+            );
+            if let Some(next) = next {
+                self.select_and_notify(&next);
+                return Propagation::Stop;
+            }
+            Propagation::Proceed
+        }
 
         #[allow(clippy::cast_possible_truncation)]
         fn on_drag_prepare(&self, ds: &DragSource, x: f64, y: f64) -> Option<ContentProvider> {

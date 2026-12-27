@@ -28,18 +28,19 @@ mod imp {
         Propagation, SourceId,
     };
     use gtk::prelude::{
-        GtkWindowExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt, WidgetExt,
+        Cast, GtkWindowExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt,
+        WidgetExt,
     };
     use gtk::subclass::application_window::ApplicationWindowImpl;
     use gtk::subclass::widget::{
         CompositeTemplateCallbacksClass, CompositeTemplateClass, CompositeTemplateInitializingExt,
-        WidgetClassExt, WidgetImpl,
+        WidgetClassExt, WidgetImpl, WidgetImplExt,
     };
     use gtk::subclass::window::WindowImpl;
     use gtk::{
         gdk, glib, template_callbacks, AboutDialog, ApplicationWindow, Box, Button,
-        CompositeTemplate, EventControllerKey, GestureClick, Label, License, Paned, Separator,
-        TemplateChild, ToggleButton,
+        CompositeTemplate, DirectionType, EventControllerKey, GestureClick, Label, License, Paned,
+        Separator, TemplateChild, ToggleButton, Widget,
     };
     use log::{error, warn};
 
@@ -153,7 +154,45 @@ mod imp {
         }
     }
 
-    impl WidgetImpl for Window {}
+    impl WidgetImpl for Window {
+        fn focus(&self, direction: DirectionType) -> bool {
+            let reverse = match direction {
+                DirectionType::TabForward => false,
+                DirectionType::TabBackward => true,
+                _ => return self.parent_focus(direction),
+            };
+            // Visit details before disabled_area so tabbing out of enabled_area
+            // reaches the enabled output's controls before a disabled output is
+            // selected.
+            let order: [Widget; 5] = [
+                self.enabled_area.clone().upcast(),
+                self.details.clone().upcast(),
+                self.disabled_area.clone().upcast(),
+                self.xrandr_container.clone().upcast(),
+                self.actions.clone().upcast(),
+            ];
+            let Some(cur) = self
+                .obj()
+                .focus()
+                .as_ref()
+                .and_then(|f| order.iter().position(|w| f == w || f.is_ancestor(w)))
+            else {
+                return self.parent_focus(direction);
+            };
+            // Let the currently focused container move focus internally first.
+            if order[cur].child_focus(direction) {
+                return true;
+            }
+            let len = order.len();
+            for step in 1..len {
+                let idx = if reverse { (cur + len - step) % len } else { (cur + step) % len };
+                if order[idx].is_visible() && order[idx].child_focus(direction) {
+                    return true;
+                }
+            }
+            false
+        }
+    }
     impl WindowImpl for Window {}
     impl ApplicationWindowImpl for Window {}
 
