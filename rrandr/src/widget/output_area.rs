@@ -2,12 +2,13 @@ use config::Config;
 use glib::object::ObjectExt;
 use glib::subclass::types::ObjectSubclassIsExt;
 use glib::{closure_local, wrapper, Object};
-use gtk::prelude::{ListModelExtManual, WidgetExt};
+use gtk::prelude::WidgetExt;
 use gtk::subclass::drawing_area::DrawingAreaImpl;
 use gtk::{glib, Accessible, Buildable, ConstraintTarget, DrawingArea, Widget};
 
 use super::details_box::Update;
 use crate::data::output::Output;
+use crate::data::outputs::Outputs;
 
 mod imp {
     use std::cell::{Cell, RefCell};
@@ -689,28 +690,15 @@ impl OutputArea {
         );
     }
 
+    pub fn mind_the_gap_and_overlap(outputs: &Outputs) {
+        imp::OutputArea::mind_the_gap_and_overlap(outputs);
+    }
+
     pub fn update(&self, output: &Output, update: Update) {
         // Add/Remove
         match update {
             Update::Enabled => self.imp().add_output(output),
             Update::Disabled => self.imp().remove_output(output),
-            _ => (),
-        }
-        // Set/unset primary
-        if let Update::Primary = update {
-            for o in self.outputs().iter::<Output>().map(Result::unwrap) {
-                o.set_primary(o == *output && output.primary());
-            }
-        }
-        // Mind the gap
-        match update {
-            Update::Enabled
-            | Update::Disabled
-            | Update::Resolution
-            | Update::Rotation
-            | Update::Scale => {
-                imp::OutputArea::mind_the_gap_and_overlap(&self.outputs());
-            }
             _ => (),
         }
         // Resize

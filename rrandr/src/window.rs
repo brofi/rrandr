@@ -28,7 +28,8 @@ mod imp {
         Propagation, SourceId,
     };
     use gtk::prelude::{
-        GtkWindowExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt, WidgetExt,
+        GtkWindowExt, ListModelExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt,
+        WidgetExt,
     };
     use gtk::subclass::application_window::ApplicationWindowImpl;
     use gtk::subclass::widget::{
@@ -189,6 +190,28 @@ mod imp {
             let enabled = Outputs::new();
             let disabled = Outputs::new();
             for output in outputs.iter::<Output>().map(Result::unwrap) {
+                output.connect_primary_notify(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |output| {
+                        if !output.primary() {
+                            return;
+                        }
+                        for o in this.outputs.borrow().iter::<Output>().map(Result::unwrap) {
+                            if o != *output && o.primary() {
+                                o.set_primary(false);
+                            }
+                        }
+                    }
+                ));
+                let on_layout_changed = clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_: &Output| this.update_layout()
+                );
+                output.connect_enabled_notify(on_layout_changed.clone());
+                output.connect_width_notify(on_layout_changed.clone());
+                output.connect_height_notify(on_layout_changed);
                 output.connect_notify_local(
                     None,
                     clone!(
@@ -226,6 +249,18 @@ mod imp {
             self.disabled_area.set_outputs(&disabled);
 
             self.xrandr.set_text(&randr::gen_xrandr_command(&outputs));
+        }
+
+        fn update_layout(&self) {
+            let enabled = Outputs::new();
+            for o in self.outputs.borrow().iter::<Output>().map(Result::unwrap) {
+                if o.enabled() {
+                    enabled.append(&o);
+                }
+            }
+            if enabled.n_items() > 1 {
+                OutputArea::mind_the_gap_and_overlap(&enabled);
+            }
         }
 
         fn on_key_pressed(
