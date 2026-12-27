@@ -272,6 +272,9 @@ mod imp {
             name: &str,
             product_name: Option<&str>,
         ) -> Result<impl IsA<Paintable>, Box<dyn Error>> {
+            if width == 0 || height == 0 {
+                return Err("Drag icon dimensions must be positive".into());
+            }
             let surface = cairo::ImageSurface::create(
                 cairo::Format::ARgb32,
                 i32::from(width),
