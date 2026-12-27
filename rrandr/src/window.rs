@@ -20,7 +20,6 @@ mod imp {
     use formatx::formatx;
     use gdk::{Key, ModifierType, Texture};
     use gettextrs::{gettext, ngettext};
-    use glib::object::CastNone;
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
     use glib::subclass::InitializingObject;
@@ -29,8 +28,7 @@ mod imp {
         Propagation, SourceId,
     };
     use gtk::prelude::{
-        GtkWindowExt, ListModelExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt,
-        WidgetExt,
+        GtkWindowExt, ListModelExtManual, ObjectExt, StaticTypeExt, ToggleButtonExt, WidgetExt,
     };
     use gtk::subclass::application_window::ApplicationWindowImpl;
     use gtk::subclass::widget::{
@@ -64,6 +62,7 @@ mod imp {
     pub struct Window {
         config: RefCell<Config>,
         randr: Rc<Randr>,
+        outputs: RefCell<Outputs>,
         snapshot: RefCell<Option<Snapshot>>,
         #[template_child]
         paned: TemplateChild<Paned>,
@@ -186,17 +185,19 @@ mod imp {
 
         fn set_outputs(&self) {
             let outputs = self.randr.output_model();
+            self.outputs.replace(outputs.clone());
             let enabled = Outputs::new();
             let disabled = Outputs::new();
             for output in outputs.iter::<Output>().map(Result::unwrap) {
                 output.connect_notify_local(
                     None,
                     clone!(
-                        #[strong]
-                        outputs,
-                        #[weak(rename_to = view)]
-                        self.xrandr,
-                        move |_, _| view.set_text(&randr::gen_xrandr_command(&outputs))
+                        #[weak(rename_to = this)]
+                        self,
+                        move |_, _| {
+                            this.xrandr
+                                .set_text(&randr::gen_xrandr_command(&this.outputs.borrow()));
+                        }
                     ),
                 );
                 if output.enabled() {
@@ -310,7 +311,7 @@ mod imp {
         pub(super) fn apply(&self) {
             let obj = self.obj();
             self.snapshot.replace(Some(self.randr.snapshot()));
-            if self.randr.apply(&self.get_outputs()) {
+            if self.randr.apply(&self.outputs.borrow()) {
                 let cfg = self.config.borrow();
                 if let Err(e) = hook::spawn(&cfg.apply_hook) {
                     warn!("{e}");
@@ -481,19 +482,6 @@ mod imp {
         fn update_hsep(&self) {
             self.hsep
                 .set_visible(self.details.output().is_some() || !self.tb_show_xrandr.is_active());
-        }
-
-        fn get_outputs(&self) -> Outputs {
-            let outputs = Outputs::default();
-            let enabled = self.enabled_area.outputs();
-            let disabled = self.disabled_area.outputs();
-            for i in 0..enabled.n_items() {
-                outputs.append(&enabled.item(i).and_downcast::<Output>().unwrap());
-            }
-            for i in 0..disabled.n_items() {
-                outputs.append(&disabled.item(i).and_downcast::<Output>().unwrap());
-            }
-            outputs
         }
 
         fn revert(&self) {
