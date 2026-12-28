@@ -41,12 +41,11 @@ For Arch Linux users an upstream version of _RRandR_ is available in the _Arch U
 #### Build
 
 * Install build dependencies:
-    * [`rustup`](https://rustup.rs/), [`gettext`](https://www.gnu.org/software/gettext/)
-    * Arch Linux: `pacman -S rustup gettext`
-* Install dependencies:
-    * `gtk4`, `pango`, `cairo`, `libxcb`, `glib2`, `glibc`, `gcc-libs`
+    * [`rustup`](https://rustup.rs/), [`gettext`](https://www.gnu.org/software/gettext/), `gtk4`, `pango`, `cairo`, `libxcb`, `glib2`, `glibc`, `gcc-libs`
     * Dependency names might differ depending on your distribution
-    * Arch Linux: `pacman -S gtk4`
+    * Arch Linux: `pacman -S rustup gettext gtk4`
+    * Ubuntu: `apt install rustup gettext libgtk-4-dev`
+    * `rustup default stable`
 * Get, build & run:
     * `git clone https://github.com/brofi/rrandr`
     * `cd rrandr`
