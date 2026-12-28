@@ -149,7 +149,7 @@ fn create_popup_windows(
         };
 
         let ratio = config.popup.ratio;
-        let spacing = f64::from(config.popup.spacing);
+        let spacing = config.popup.spacing;
 
         let spacing_x =
             ((spacing * ppmm[0]).round() as u16).min((crtc_info.width / 2).saturating_sub(1));
@@ -178,8 +178,8 @@ fn create_popup_windows(
             create_popup_surface(conn, visual_type, wid, i32::from(width), i32::from(height))?;
         let cr = cairo::Context::new(&surface)?;
         let context = DrawContext::new(&cr, config);
-        let pad = f64::from(config.popup.padding) * ppmm[1];
-        let border = f64::from(config.popup.border_width) * ppmm[1];
+        let pad = config.popup.padding * ppmm[1];
+        let border = config.popup.border_width * ppmm[1];
         context.draw_popup(&rect, border, pad, &String::from_utf8_lossy(&output_info.name))?;
 
         surface.flush();

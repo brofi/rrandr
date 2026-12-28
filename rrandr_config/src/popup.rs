@@ -16,11 +16,14 @@ pub struct Popup {
     #[serde(deserialize_with = "finite_non_neg_f64")]
     pub ratio: f64,
     /// Padding in mm
-    pub padding: u16,
+    #[serde(deserialize_with = "finite_non_neg_f64")]
+    pub padding: f64,
     /// Margin from screen edge in mm
-    pub spacing: u16,
+    #[serde(deserialize_with = "finite_non_neg_f64")]
+    pub spacing: f64,
     /// Border width in mm
-    pub border_width: u16,
+    #[serde(deserialize_with = "finite_non_neg_f64")]
+    pub border_width: f64,
     /// Time in seconds the identify popup stays on screen
     #[serde(deserialize_with = "finite_non_neg_f32")]
     pub timeout: f32,
@@ -34,9 +37,9 @@ impl Default for Popup {
     fn default() -> Self {
         Self {
             ratio: 1. / 8.,
-            padding: 5,
-            spacing: 10,
-            border_width: 1,
+            padding: 5.,
+            spacing: 10.,
+            border_width: 1.,
             timeout: 2.5,
             font: Font::default(),
             colors: Colors::default(),

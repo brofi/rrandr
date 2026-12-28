@@ -146,9 +146,9 @@ The following sections describe all available configuration attributes grouped b
 | Attribute | Type | Default | Description |
 |-|-|-|-|
 | `ratio` | `Float` | `0.125` | Resolution to popup size ratio |
-| `padding` | `Integer` | `5` | Padding in mm |
-| `spacing` | `Integer` | `10` | Margin from screen edge in mm |
-| `border_width` | `Integer` | `1` | Border width in mm |
+| `padding` | `Float` | `5` | Padding in mm |
+| `spacing` | `Float` | `10` | Margin from screen edge in mm |
+| `border_width` | `Float` | `1` | Border width in mm |
 | `timeout` | `Float` | `2.5` | Time in seconds the identify popup stays on screen |
 
 ### `[popup.font]` Identify popup font configuration
