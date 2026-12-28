@@ -69,7 +69,7 @@ install -Dm644 rrandr/src/res/rrandr.svg -t /usr/share/pixmaps
 desktop-file-install rrandr/src/res/rrandr.desktop
 update-desktop-database
 # Install translations
-mapfile -t linguas < rrandr/po/LINGUAS
+mapfile -t linguas < <(sed -En 's/^[[:space:]]*([^#[:space:]]+).*/\1/p' rrandr/po/LINGUAS)
 for lang in "${linguas[@]}"; do
     install -Dm644 "target/po/$lang/LC_MESSAGES/rrandr.mo" -t \
         "/usr/share/locale/$lang/LC_MESSAGES"

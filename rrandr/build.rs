@@ -110,8 +110,8 @@ fn read_list_file(path: &str) -> Vec<String> {
     fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("failed to read {path}: {e}"))
         .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
         .map(str::to_owned)
         .collect()
 }
