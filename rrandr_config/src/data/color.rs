@@ -57,7 +57,8 @@ impl FromStr for Color {
         let (g, b) = gb.split_at(idx);
         let [r, g, b] = [r, g, b].map(|s| if idx == 1 { s.repeat(2) } else { s.to_owned() });
 
-        #[allow(clippy::items_after_statements)] // item only and immediately used after
+        #[allow(clippy::items_after_statements)] // item only and immediately
+                                                 // used after
         fn from_hex(s: &str) -> Result<u8, ParseRgbError> {
             u8::from_str_radix(s, 16).map_err(|_| ParseRgbError)
         }

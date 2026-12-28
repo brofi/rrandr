@@ -227,7 +227,8 @@ pub fn show_popup_windows(cfg: &Config, btn: &Button) {
                                     Err(e) => error!("Failed to await event loop: {e:?}"),
                                 }
 
-                                // connection must live and not be moved for surface to finish
+                                // connection must live and not be moved for
+                                // surface to finish
                                 for surface in popups.values() {
                                     if let Some(device) = surface.device() {
                                         device.finish();

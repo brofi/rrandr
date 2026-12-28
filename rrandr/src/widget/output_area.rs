@@ -395,8 +395,9 @@ mod imp {
                             min_side = min_side.min(f64::from(mode.height()));
                             min_side = min_side.min(f64::from(mode.width()));
                         }
-                        // Snap to all snap values should be possible on all scaled sizes.
-                        // Give some leeway so it doesn't have to be pixel perfect.
+                        // Snap to all snap values should be possible on all
+                        // scaled sizes. Give some leeway so it doesn't have to
+                        // be pixel perfect.
                         (min_side / 4.) - (min_side / 12.)
                     });
 
@@ -557,21 +558,23 @@ mod imp {
                             let mut dy = -sy * f64::from(intersect.height());
 
                             if e[1].abs() > 0. {
-                                // Calculate the x where a line in the flipped direction towards
-                                // center intersects the bottom of
-                                // the intersection rectangle.
+                                // Calculate the x where a line in the flipped
+                                // direction towards center intersects the
+                                // bottom of the intersection rectangle.
                                 let ix = sx * e[0] * f64::from(intersect.height()) / (sy * e[1]);
-                                // If the intersection rectangle bottom is intersected
+                                // If the intersection rectangle bottom is
+                                // intersected
                                 if ix.abs() <= f64::from(intersect.width()) {
                                     dx = -sx * ix;
                                 }
                             }
                             if e[0].abs() > 0. {
-                                // Calculate the y where a line in the flipped direction towards
-                                // center intersects the right of
-                                // the intersection rectangle.
+                                // Calculate the y where a line in the flipped
+                                // direction towards center intersects the right
+                                // of the intersection rectangle.
                                 let iy = sy * e[1] * f64::from(intersect.width()) / (sx * e[0]);
-                                // If the intersection rectangle right side is intersected
+                                // If the intersection rectangle right side is
+                                // intersected
                                 if iy.abs() <= f64::from(intersect.height()) {
                                     dy = -sy * iy;
                                 }

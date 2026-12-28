@@ -82,7 +82,8 @@ fn git_commit_year() -> Option<u32> {
 fn source_date_epoch_year() -> Option<u32> {
     println!("cargo::rerun-if-env-changed=SOURCE_DATE_EPOCH");
     let secs: i64 = var("SOURCE_DATE_EPOCH").ok()?.parse().ok().filter(|&s| s >= 0)?;
-    // Howard Hinnant's civil_from_days: convert Unix seconds to UTC Gregorian year.
+    // Howard Hinnant's civil_from_days: convert Unix seconds to UTC Gregorian
+    // year.
     let z = secs.div_euclid(86_400) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

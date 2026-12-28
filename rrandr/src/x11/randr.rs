@@ -474,8 +474,9 @@ impl Randr {
             let Some(crtc) = crtc_infos.get(crtc_id) else {
                 return Err(RandrError::Message(format!("Unknown CRTC {crtc_id}")));
             };
-            // Even though the crtc dimension contains the transformation, a match error
-            // occurs when setting the screen size, so disable scaled CRTCs.
+            // Even though the crtc dimension contains the transformation, a
+            // match error occurs when setting the screen size, so disable
+            // scaled CRTCs.
             let Some(transform) = transforms.get(crtc_id) else {
                 return Err(RandrError::Message(format!("Unknown transform for CRTC {crtc_id}")));
             };
@@ -487,15 +488,16 @@ impl Randr {
                         || i32::from(crtc.y) + i32::from(crtc.height)
                             > i32::from(screen_size.height)))
             {
-                // Disable outputs that are still enabled but shouldn't be and outputs that stay
-                // enabled but currently don't fit the new screen size. The latter needs to be
-                // done to avoid an invalid intermediate configuration when actually setting the
+                // Disable outputs that are still enabled but shouldn't be and
+                // outputs that stay enabled but currently don't fit the new
+                // screen size. The latter needs to be done to avoid an invalid
+                // intermediate configuration when actually setting the
                 // new screen size.
                 if disabled_crtcs.insert(*crtc_id) {
                     with_err_msg(self.disable_crtc(*crtc_id), &format!("disable CRTC {crtc_id}"))?;
                 }
-                // If the output stays disabled and it is the first output on its CRTC, it
-                // becomes free.
+                // If the output stays disabled and it is the first output on
+                // its CRTC, it becomes free.
                 if !output.enabled() && crtc.outputs.first().is_some_and(|id| *id == output.id()) {
                     empty_crtcs.insert(*crtc_id, crtc);
                 }
@@ -527,8 +529,9 @@ impl Randr {
 
         match self.set_screen_size(self.root, screen_size) {
             Ok(()) => Ok(()),
-            // Some drivers reject SetScreenSize with BadMatch when multiple CRTCs are active,
-            // even if they all fit inside the new screen size.
+            // Some drivers reject SetScreenSize with BadMatch when multiple
+            // CRTCs are active, even if they all fit inside the new screen
+            // size.
             Err(e) if is_bad_match(&e) => {
                 let active_crtcs: Vec<CrtcId> = crtc_infos
                     .iter()
@@ -573,9 +576,10 @@ impl Randr {
                     ci.outputs.len() > 1 && ci.outputs[0] != output.id()
                 })
             {
-                // If this output was disabled before get it a new empty CRTC. If this output is
-                // enabled, shares a CRTC with other outputs and it's not the first one listed,
-                // move it to a new empty CRTC.
+                // If this output was disabled before get it a new empty CRTC.
+                // If this output is enabled, shares a CRTC with other outputs
+                // and it's not the first one listed, move it to a new empty
+                // CRTC.
                 crtc_id = 0;
                 for cid in &oi.crtcs {
                     if let Some(ci) = empty_crtcs.get(cid) {
@@ -931,8 +935,8 @@ fn get_product_name(edid: &[u8]) -> Option<String> {
         if version == 1 && (revision == 3 || revision == 4) {
             let mut i = 0x48;
             while i <= 0x6C {
-                // This 18 byte descriptor is a used as a display descriptor with a tag 0xFC
-                // (display product name).
+                // This 18 byte descriptor is a used as a display descriptor
+                // with a tag 0xFC (display product name).
                 if edid[i..(i + 3)] == [0, 0, 0] && edid[i + 3] == 0xFC && edid[i + 4] == 0 {
                     return Some(
                         String::from_utf8_lossy(&edid[(i + 5)..(i + 18)]).trim_end().to_owned(),

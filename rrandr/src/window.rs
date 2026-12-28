@@ -264,7 +264,8 @@ mod imp {
                     ),
                 );
             }
-            // Keep selection when outputs move from enabled to disabled and vice versa
+            // Keep selection when outputs move from enabled to disabled and
+            // vice versa
             if let Some(selected) =
                 self.enabled_area.selected_output().or(self.disabled_area.selected_output())
             {
@@ -382,7 +383,8 @@ mod imp {
                     dialog.set_message(
                         formatx!(
                             ngettext(
-                                // Translators: '{}' gets replaced with the number of seconds left.
+                                // Translators: '{}' gets replaced with the
+                                // number of seconds left.
                                 "Reverting in {} second",
                                 "Reverting in {} seconds",
                                 timeout.into()

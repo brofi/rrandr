@@ -190,8 +190,8 @@ impl DrawContext {
             desc.set_absolute_size(size);
             layout.set_font_description(Some(&desc));
 
-            // Get the actual pixel height reported by pango and scale it so it fits the
-            // desired height
+            // Get the actual pixel height reported by pango and scale it so it
+            // fits the desired height
             let h = layout.pixel_size().1;
             if h > 0 {
                 size *= height / f64::from(h);
@@ -199,8 +199,8 @@ impl DrawContext {
                 layout.set_font_description(Some(&desc));
             }
 
-            // Get the actual pixel width of the new size and scale it down so it fits the
-            // width
+            // Get the actual pixel width of the new size and scale it down so
+            // it fits the width
             let w = layout.pixel_size().0;
             if f64::from(w) > width {
                 let size = size * (width / f64::from(w));
