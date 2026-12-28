@@ -20,12 +20,12 @@ use crate::data::color::Color;
 #[serde(default)]
 /// Root level configuration
 pub struct Config {
-    /// Show an additional xrandr command for the current configuration
+    /// Show an optional xrandr command for the current configuration
     pub show_xrandr: bool,
-    /// Time in seconds until applied changes are being reverted
+    /// Time in seconds until applied changes are reverted
     pub revert_timeout: u8,
     /// Execute this child program when the screen configuration has been
-    /// applied successfully. Useful for example to reset a wallpaper when not
+    /// applied successfully. Useful, for example, to reset a wallpaper when not
     /// using a desktop environment. Variable expansion, globs, operators,
     /// filename expansion, etc. are not supported.
     pub apply_hook: String,

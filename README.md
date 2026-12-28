@@ -1,60 +1,85 @@
 <p align="center">
     <img alt="RRandR logo"
-         src="https://raw.githubusercontent.com/brofi/rrandr/master/rrandr/src/res/rrandr.svg"
+         src="rrandr/src/res/rrandr.svg"
          width="200"/>
 </p>
 
 <h1 align="center">RRandR - A graphical interface to the RandR X Window System extension</h1>
 
 <p align="center">
-  <img alt="RRandR - A graphical interface to the RandR X Window extension"
+    <a href="https://github.com/brofi/rrandr/actions/workflows/ci.yml" title="CI status">
+        <img alt="CI"
+             src="https://img.shields.io/github/actions/workflow/status/brofi/rrandr/ci.yml?branch=master&amp;label=&amp;labelColor=555&amp;logo=github&amp;logoColor=white"/>
+    </a>
+    <a href="COPYING" title="License">
+        <img alt="License: GPL-3.0-or-later"
+             src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg?label=&amp;labelColor=555&amp;logo=gnu&amp;logoColor=white"/>
+    </a>
+    <a href="https://aur.archlinux.org/packages/rrandr-git" title="AUR package">
+        <img alt="AUR version"
+             src="https://img.shields.io/aur/version/rrandr-git?label=&amp;labelColor=555&amp;logo=archlinux&amp;logoColor=white"/>
+    </a>
+</p>
+
+<p align="center">
+  <img alt="Screenshot of RRandR"
        src="rrandr/src/res/screenshot.png">
 </p>
 
 ## About
 
-_RRandR_ is a graphical interface to the [X Resize, Rotate and Reflect Extension (RandR)](https://www.x.org/releases/current/doc/randrproto/randrproto.txt). It aims to provide the core features of the official command line configuration utility [xrandr](https://www.x.org/wiki/Projects/XRandR) in an easy accessible manner. RRandR was mainly developed for users running an X Server without a desktop environment as an alternative to other standalone graphical tools like [ARandR](https://christian.amsuess.com/tools/arandr), [lxrandr](https://github.com/lxde/lxrandr) or [grandr](https://gitlab.freedesktop.org/xorg/app/grandr). It can however be used side-by-side with destkop-integrated system tools.
+_RRandR_ is a GTK 4 display configuration tool that interfaces with the [X Resize, Rotate and Reflect Extension (RandR)](https://www.x.org/releases/current/doc/randrproto/randrproto.txt).
+It covers the everyday capabilities of [xrandr](https://www.x.org/wiki/Projects/XRandR) in an intuitive visual layout.
+
+Built primarily for X11 setups without a desktop environment (as a modern alternative to [ARandR](https://christian.amsuess.com/tools/arandr), [lxrandr](https://github.com/lxde/lxrandr), or [grandr](https://gitlab.freedesktop.org/xorg/app/grandr)), it also works cleanly alongside desktop-integrated display tools.
 
 ## Features
 
-* Position outputs in a screen by dragging
-* Enable and disable outputs
-* Change resolution and refresh rate
-* Set primary output
-* Rotate, reflect and scale output
-* Automatic revert after timeout
-* Human-readable output names
-* Visual output identification
-* Update view on external screen configuration changes
-* Run custom script on applying and reverting changes
-* Convenient shortcuts (see `Ctrl + ?`)
-* Configurable light and dark theme colors for dragging area (see: [configuration](#Configuration))
-* Show optional [xrandr](https://x.org/releases/X11R7.5/doc/man/man1/xrandr.1.html) command
-* Localization
+**Display configuration**
+* Arrange outputs by dragging (with snapping), or position them with coordinates or the keyboard
+* Enable, disable, and set a primary output
+* Set resolution, refresh rate, rotation, reflection, and scaling
+* Automatic revert after a configurable timeout if changes aren't confirmed
+
+**Workflow & integration**
+* Human-readable output names and visual output identification
+* Live updates when screen configuration changes externally
+* Optional [xrandr](https://www.x.org/releases/current/doc/man/man1/xrandr.1.xhtml) command preview with one-click copy
+* Run custom hooks on apply and revert
+* Keyboard shortcuts and mouse gestures (see `Ctrl + ?`)
+
+**Customization**
+* Light and dark theme colors, styling, and popup appearance (see [configuration](#configuration))
+* Localization (English, German)
 
 ## Installation
 
-For Arch Linux users an upstream version of _RRandR_ is available in the _Arch User Repository ([AUR](https://aur.archlinux.org/))_: [rrandr-git](https://aur.archlinux.org/packages/rrandr-git).
+For Arch Linux users, a package for _RRandR_ is available in the Arch User Repository ([AUR](https://aur.archlinux.org/)): [rrandr-git](https://aur.archlinux.org/packages/rrandr-git).
 
 ### Manual Build & Installation
 
 #### Build
 
-* Install build dependencies:
-    * [`rustup`](https://rustup.rs/), [`gettext`](https://www.gnu.org/software/gettext/), `gtk4`, `pango`, `cairo`, `libxcb`, `glib2`, `glibc`, `gcc-libs`
-    * Dependency names might differ depending on your distribution
-    * Arch Linux: `pacman -S rustup gettext gtk4`
-    * Ubuntu: `apt install rustup gettext libgtk-4-dev`
-    * `rustup default stable`
-* Get, build & run:
-    * `git clone https://github.com/brofi/rrandr`
-    * `cd rrandr`
-    * `cargo build --release`
-    * `target/release/rrandr`
+Install build dependencies ([`rustup`](https://rustup.rs/), [`gettext`](https://www.gnu.org/software/gettext/), `gtk4` — names may vary by distribution):
+
+* Arch Linux: `pacman -S rustup gettext gtk4`
+* Ubuntu (24.04+): `apt install rustup gettext libgtk-4-dev`
+
+Then clone, build, and run:
+
+```sh
+rustup default stable
+git clone https://github.com/brofi/rrandr
+cd rrandr
+cargo build --release
+target/release/rrandr
+```
 
 #### Install (optional)
 
-```sh
+Requires `desktop-file-utils`. To install under `/usr/local` instead, build with `LOCALEDIR=/usr/local/share/locale cargo build --release` and adjust the paths below.
+
+```bash
 #!/bin/bash
 # Run as superuser from project root
 
@@ -77,15 +102,16 @@ done
 
 ## Configuration
 
-_RRandR_ is configured via a [TOML](https://toml.io/en/) configuration file. A configuration can be put in the following locations:
+_RRandR_ is configured via an optional [TOML](https://toml.io/en/) file.
+The first file found in the following order is used:
 
 1. `$XDG_CONFIG_HOME/rrandr/rrandr.toml`
 2. `$XDG_CONFIG_HOME/rrandr.toml`
 3. `$HOME/.rrandr.toml`
 
-Where `$XDG_CONFIG_HOME` if unset defaults to `$HOME/.config`.
+If `$XDG_CONFIG_HOME` is unset, it defaults to `$HOME/.config`.
 
-The following sections describe all available configuration attributes grouped by TOML table.
+All available options are listed below, grouped by TOML table.
 
 [//]: # (<mark_config>)
 
@@ -93,16 +119,16 @@ The following sections describe all available configuration attributes grouped b
 
 | Attribute | Type | Default | Description |
 |-|-|-|-|
-| `show_xrandr` | `Boolean` | `false` | Show an additional xrandr command for the current configuration |
-| `revert_timeout` | `Integer` | `15` | Time in seconds until applied changes are being reverted |
-| `apply_hook` | `String` | `` | Execute this child program when the screen configuration has been applied successfully. Useful for example to reset a wallpaper when not using a desktop environment. Variable expansion, globs, operators, filename expansion, etc. are not supported. |
+| `show_xrandr` | `Boolean` | `false` | Show an optional xrandr command for the current configuration |
+| `revert_timeout` | `Integer` | `15` | Time in seconds until applied changes are reverted |
+| `apply_hook` | `String` | `` | Execute this child program when the screen configuration has been applied successfully. Useful, for example, to reset a wallpaper when not using a desktop environment. Variable expansion, globs, operators, filename expansion, etc. are not supported. |
 | `revert_hook` | `String` | `` | Execute this child program when the screen configuration has been reverted. |
 
 ### `[display]` Output area configuration
 
 | Attribute | Type | Default | Description |
 |-|-|-|-|
-| `snap_strength` | `Float or "auto"` | `auto` | Snapping strength when dragging outputs or `auto`. High values make it more "sticky", while 0 means no snapping. If left to default `snap_strength = min_size / 6` where `min_side` is the smallest side of any enabled output in px. E.g. when smallest screen resolution is Full HD => `snap_strength = 180`. |
+| `snap_strength` | `Float or "auto"` | `auto` | Snapping strength when dragging outputs or `auto`. High values make it more "sticky", while 0 means no snapping. By default, `snap_strength = min_side / 6` where `min_side` is the smallest side of any enabled output in px. E.g. when the smallest screen resolution is Full HD => `snap_strength = 180`. |
 | `pos_move_dist` | `Integer` | `10` | Move distance when moving an output via keybindings |
 | `output_line_width` | `Float` | `3.5` | Thickness of the output outline in px |
 | `output_line_style` | `BorderStyle` | `solid` | Style of the output outline |
@@ -155,7 +181,7 @@ The following sections describe all available configuration attributes grouped b
 | Attribute | Type | Default | Description |
 |-|-|-|-|
 | `family` | `String` | `Sans` | Font family |
-| `size` | `Integer or "auto"` | `auto` | Font size in pt or "auto" |
+| `size` | `Integer or "auto"` | `auto` | Font size in pt or `auto` |
 | `weight` | `Weight` | `bold` | Font weight |
 
 
@@ -176,3 +202,7 @@ The following sections describe all available configuration attributes grouped b
 | `border` | `Color` | `#1b1b1b` | Border color |
 
 [//]: # (</mark_config>)
+
+## License
+
+This project is licensed under the GNU General Public License v3.0 or later — see [COPYING](COPYING) for details.

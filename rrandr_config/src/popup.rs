@@ -53,7 +53,7 @@ impl Default for Popup {
 pub struct Font {
     /// Font family
     pub family: String,
-    /// Font size in pt or "auto"
+    /// Font size in pt or `auto`
     pub size: Auto<u16>,
     /// Font weight
     pub weight: Weight,

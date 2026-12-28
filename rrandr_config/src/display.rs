@@ -13,10 +13,10 @@ use crate::MarkdownTable;
 /// Output area configuration
 pub struct Display {
     /// Snapping strength when dragging outputs or `auto`. High values make it
-    /// more "sticky", while 0 means no snapping. If left to default
-    /// `snap_strength = min_size / 6` where `min_side` is the smallest side of
-    /// any enabled output in px. E.g. when smallest screen resolution is Full
-    /// HD => `snap_strength = 180`.
+    /// more "sticky", while 0 means no snapping. By default,
+    /// `snap_strength = min_side / 6` where `min_side` is the smallest side of
+    /// any enabled output in px. E.g. when the smallest screen resolution is
+    /// Full HD => `snap_strength = 180`.
     pub snap_strength: Auto<f64>,
     /// Move distance when moving an output via keybindings
     pub pos_move_dist: u16,
