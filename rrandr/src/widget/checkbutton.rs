@@ -39,13 +39,11 @@ mod imp {
         fn signals() -> &'static [Signal] {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
-                vec![
-                    Signal::builder("activate")
-                        .run_first()
-                        .action()
-                        .class_handler(activate)
-                        .build(),
-                ]
+                vec![Signal::builder("activate")
+                    .run_first()
+                    .action()
+                    .class_handler(activate)
+                    .build()]
             })
         }
 
