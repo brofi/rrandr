@@ -4,15 +4,11 @@ use gtk::{glib, Accessible, Buildable, ConstraintTarget, Widget};
 
 mod imp {
     use std::cell::{Cell, RefCell};
-    use std::time::Duration;
 
     use gettextrs::{gettext, pgettext};
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
-    use glib::{
-        clone, derived_properties, object_subclass, timeout_add_local_once, Properties,
-        SignalHandlerId, SourceId,
-    };
+    use glib::{clone, derived_properties, object_subclass, Properties, SignalHandlerId};
     use gtk::prelude::{
         BoxExt, CheckButtonExt, ObjectExt, RangeExt, ScaleExt, ToggleButtonExt, WidgetExt,
     };
@@ -37,8 +33,6 @@ mod imp {
     use crate::widget::switch::Switch;
     use crate::window::{PADDING, SPACING};
 
-    const POS_UPDATE_DELAY: u64 = 500;
-
     const SW_ENABLED_NAME: &str = "sw_enabled";
     const DD_ROTATION_NAME: &str = "dd_rotation";
     const DD_REFLECTION_NAME: &str = "dd_reflection";
@@ -51,8 +45,6 @@ mod imp {
         output: RefCell<Option<Output>>,
 
         output_changed_handlers: RefCell<Vec<SignalHandlerId>>,
-        pos_changed_handlers: RefCell<[Option<SignalHandlerId>; 2]>,
-        pos_modify_sids: RefCell<[Option<SourceId>; 2]>,
         dd_rotation_selected_handler: RefCell<Option<SignalHandlerId>>,
         dd_reflection_selected_handler: RefCell<Option<SignalHandlerId>>,
         scale_value_changed_handler: RefCell<Option<SignalHandlerId>>,
@@ -92,8 +84,6 @@ mod imp {
                 output: RefCell::default(),
 
                 output_changed_handlers: RefCell::default(),
-                pos_changed_handlers: RefCell::default(),
-                pos_modify_sids: RefCell::default(),
                 dd_rotation_selected_handler: RefCell::default(),
                 dd_reflection_selected_handler: RefCell::default(),
                 scale_value_changed_handler: RefCell::default(),
@@ -268,9 +258,6 @@ mod imp {
         fn set_output(&self, output: Option<&Output>) {
             self.disconnect_output_property_handlers();
 
-            for sid in self.pos_modify_sids.take().into_iter().flatten() {
-                sid.remove();
-            }
             if let Some(output) = output {
                 self.connect_output_property_handlers(output);
 
@@ -388,41 +375,21 @@ mod imp {
                         );
                     }
                 )),
-            ]);
-            self.pos_changed_handlers.replace([
-                Some(output.connect_pos_x_notify(clone!(
+                output.connect_pos_x_notify(clone!(
                     #[weak(rename_to = this)]
                     self,
-                    move |o| {
-                        if let Some(sid) =
-                            this.pos_modify_sids.borrow_mut()[usize::from(Axis::X)].take()
-                        {
-                            sid.remove();
-                        }
-                        this.position_entry.set_x(&o.x().to_string());
-                    }
-                ))),
-                Some(output.connect_pos_y_notify(clone!(
+                    move |o| this.position_entry.set_x(&o.x().to_string())
+                )),
+                output.connect_pos_y_notify(clone!(
                     #[weak(rename_to = this)]
                     self,
-                    move |o| {
-                        if let Some(sid) =
-                            this.pos_modify_sids.borrow_mut()[usize::from(Axis::Y)].take()
-                        {
-                            sid.remove();
-                        }
-                        this.position_entry.set_y(&o.y().to_string());
-                    }
-                ))),
+                    move |o| this.position_entry.set_y(&o.y().to_string())
+                )),
             ]);
         }
 
         fn disconnect_output_property_handlers(&self) {
-            let handlers = self
-                .output_changed_handlers
-                .take()
-                .into_iter()
-                .chain(self.pos_changed_handlers.take().into_iter().flatten());
+            let handlers = self.output_changed_handlers.take();
             if let Some(output) = self.output.borrow().as_ref() {
                 for handler_id in handlers {
                     output.disconnect(handler_id);
@@ -507,37 +474,11 @@ mod imp {
         fn update_position(&self, axis: Axis, coord: I16) {
             let coord = coord.get();
             if let Some(output) = self.output.borrow().as_ref() {
-                if let Some(sid) = self.pos_modify_sids.borrow_mut()[usize::from(axis)].take() {
-                    sid.remove();
+                match axis {
+                    Axis::X if output.x() != coord => output.set_x(coord),
+                    Axis::Y if output.y() != coord => output.set_y(coord),
+                    _ => (),
                 }
-
-                let sid = timeout_add_local_once(
-                    Duration::from_millis(POS_UPDATE_DELAY),
-                    clone!(
-                        #[weak(rename_to = this)]
-                        self,
-                        #[weak]
-                        output,
-                        move || {
-                            this.pos_modify_sids.borrow_mut()[usize::from(axis)].take();
-                            let cur_pos = match axis {
-                                Axis::X => output.x(),
-                                Axis::Y => output.y(),
-                            };
-                            if cur_pos != coord {
-                                Self::with_blocked(
-                                    &output,
-                                    this.pos_changed_handlers.borrow()[usize::from(axis)].as_ref(),
-                                    || match axis {
-                                        Axis::X => output.set_x(coord),
-                                        Axis::Y => output.set_y(coord),
-                                    },
-                                );
-                            }
-                        }
-                    ),
-                );
-                self.pos_modify_sids.borrow_mut()[usize::from(axis)].replace(sid);
             }
         }
 

@@ -48,24 +48,30 @@ mod imp {
     use std::cell::{Cell, RefCell};
     use std::num::IntErrorKind;
     use std::sync::OnceLock;
+    use std::time::Duration;
 
     use gettextrs::gettext;
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt};
     use glib::subclass::Signal;
     use glib::types::StaticType;
-    use glib::{clone, object_subclass, SignalHandlerId};
+    use glib::{clone, object_subclass, timeout_add_local_once, SignalHandlerId, SourceId};
     use gtk::prelude::{BoxExt, EditableExt, EditableExtManual, EntryExt, ObjectExt, WidgetExt};
     use gtk::subclass::widget::{WidgetClassExt, WidgetImpl};
-    use gtk::{glib, BinLayout, Box, Entry, InputPurpose, Orientation, Widget};
+    use gtk::{
+        glib, BinLayout, Box, Entry, EventControllerFocus, InputPurpose, Orientation, Widget,
+    };
 
     use super::Axis;
     use crate::data::values::I16;
+
+    const UPDATE_DELAY: Duration = Duration::from_millis(500);
 
     pub struct PositionEntry {
         pub(super) max_x: Cell<i16>,
         pub(super) max_y: Cell<i16>,
         entries: [Entry; 2],
+        pending: RefCell<[Option<(SourceId, i16)>; 2]>,
         insert_handler_ids: RefCell<[Option<SignalHandlerId>; 2]>,
         delete_handler_ids: RefCell<[Option<SignalHandlerId>; 2]>,
     }
@@ -79,6 +85,7 @@ mod imp {
                     create_entry(&gettext("Horizontal position"), "x"),
                     create_entry(&gettext("Vertical position"), "y"),
                 ],
+                pending: RefCell::default(),
                 insert_handler_ids: RefCell::default(),
                 delete_handler_ids: RefCell::default(),
             }
@@ -120,7 +127,7 @@ mod imp {
                         self,
                         move |editable, text, position| {
                             this.insert_coord(text, position, Axis::from(i));
-                            editable.stop_signal_emission_by_name("insert_text");
+                            editable.stop_signal_emission_by_name("insert-text");
                         }
                     ));
                     self.insert_handler_ids.borrow_mut()[i] = Some(id);
@@ -129,15 +136,34 @@ mod imp {
                         self,
                         move |editable, start_pos, end_pos| {
                             this.delete_coord(start_pos, end_pos, Axis::from(i));
-                            editable.stop_signal_emission_by_name("delete_text");
+                            editable.stop_signal_emission_by_name("delete-text");
                         }
                     ));
                     self.delete_handler_ids.borrow_mut()[i] = Some(id);
                 }
+                entry.connect_activate(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_| this.flush_pending(Axis::from(i))
+                ));
+                let focus_controller = EventControllerFocus::new();
+                focus_controller.connect_leave(clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move |_| this.flush_pending(Axis::from(i))
+                ));
+                entry.add_controller(focus_controller);
             }
         }
 
-        fn dispose(&self) { self.obj().first_child().unwrap().unparent(); }
+        fn dispose(&self) {
+            for (sid, _) in self.pending.take().into_iter().flatten() {
+                sid.remove();
+            }
+            if let Some(child) = self.obj().first_child() {
+                child.unparent();
+            }
+        }
     }
 
     impl WidgetImpl for PositionEntry {
@@ -151,8 +177,16 @@ mod imp {
 
     impl PositionEntry {
         pub(super) fn set_text(&self, text: &str, axis: Axis) {
-            if self.insert_handler_ids.borrow()[usize::from(axis)].is_some()
-                && self.delete_handler_ids.borrow()[usize::from(axis)].is_some()
+            self.cancel_pending(axis);
+            if self.entries[usize::from(axis)].text() != text {
+                self.replace_text(text, axis);
+            }
+        }
+
+        fn replace_text(&self, text: &str, axis: Axis) {
+            let idx = usize::from(axis);
+            if self.insert_handler_ids.borrow()[idx].is_some()
+                && self.delete_handler_ids.borrow()[idx].is_some()
             {
                 self.delete_text(0, -1, axis);
                 self.insert_text(text, &mut 0, axis);
@@ -160,63 +194,117 @@ mod imp {
         }
 
         fn insert_text(&self, text: &str, position: &mut i32, axis: Axis) {
-            if let Some(handler_id) = &self.insert_handler_ids.borrow()[usize::from(axis)] {
-                if let Some(editable) = self.entries[usize::from(axis)].delegate() {
+            let idx = usize::from(axis);
+            if let Some(handler_id) = &self.insert_handler_ids.borrow()[idx] {
+                if let Some(editable) = self.entries[idx].delegate() {
                     editable.block_signal(handler_id);
-                    self.entries[usize::from(axis)].insert_text(text, position);
+                    self.entries[idx].insert_text(text, position);
                     editable.unblock_signal(handler_id);
                 }
             }
         }
 
         fn delete_text(&self, start_pos: i32, end_pos: i32, axis: Axis) {
-            if let Some(handler_id) = &self.delete_handler_ids.borrow()[usize::from(axis)] {
-                if let Some(editable) = self.entries[usize::from(axis)].delegate() {
+            let idx = usize::from(axis);
+            if let Some(handler_id) = &self.delete_handler_ids.borrow()[idx] {
+                if let Some(editable) = self.entries[idx].delegate() {
                     editable.block_signal(handler_id);
-                    self.entries[usize::from(axis)].delete_text(start_pos, end_pos);
+                    self.entries[idx].delete_text(start_pos, end_pos);
                     editable.unblock_signal(handler_id);
                 }
             }
         }
 
         fn insert_coord(&self, text: &str, position: &mut i32, axis: Axis) {
-            let idx = usize::try_from(*position).expect("smaller position");
-            let mut new_text = self.entries[usize::from(axis)].text().to_string();
-            new_text.insert_str(idx, text);
+            let cur_text = self.entries[usize::from(axis)].text();
+            let idx = char_to_byte_idx(&cur_text, usize::try_from(*position).unwrap_or(usize::MAX));
+            let (before, after) = cur_text.split_at(idx);
+            let new_text = format!("{before}{text}{after}");
+            let cursor_from_end = after.chars().count();
 
             if let Some(coord) = self.parse_coord(&new_text, axis) {
-                if coord.to_string() == new_text {
+                self.apply_coord(axis, &cur_text, &new_text, coord, cursor_from_end, || {
                     self.insert_text(text, position, axis);
-                } else if coord.to_string() != self.entries[usize::from(axis)].text() {
-                    self.set_text(&coord.to_string(), axis);
-                }
-                self.obj().emit_by_name::<()>("coordinate-changed", &[&axis, &I16::from(coord)]);
-            } else if self.entries[usize::from(axis)].text().is_empty() {
+                });
+            } else if cur_text.is_empty() {
                 self.insert_text("0", &mut 0, axis);
             }
         }
 
         fn delete_coord(&self, start_pos: i32, end_pos: i32, axis: Axis) {
-            let mut new_text = self.entries[usize::from(axis)].text().to_string();
-            let start_idx = usize::try_from(start_pos).expect("smaller start position");
-            let end_idx = if end_pos < 0 {
-                new_text.len()
-            } else {
-                usize::try_from(end_pos).expect("smaller end position")
-            };
-            new_text.replace_range(start_idx..end_idx, "");
+            let cur_text = self.entries[usize::from(axis)].text();
+            let start_idx = char_to_byte_idx(&cur_text, usize::try_from(start_pos).unwrap_or(0));
+            let end_idx =
+                char_to_byte_idx(&cur_text, usize::try_from(end_pos).unwrap_or(usize::MAX));
+            let new_text = format!("{}{}", &cur_text[..start_idx], &cur_text[end_idx..]);
+            let cursor_from_end = cur_text[end_idx..].chars().count();
 
             if let Some(coord) = self.parse_coord(&new_text, axis) {
-                if coord.to_string() == new_text {
+                self.apply_coord(axis, &cur_text, &new_text, coord, cursor_from_end, || {
                     self.delete_text(start_pos, end_pos, axis);
-                } else {
-                    self.set_text(&coord.to_string(), axis);
-                }
-                self.obj().emit_by_name::<()>("coordinate-changed", &[&axis, &I16::from(coord)]);
+                });
             } else {
                 self.delete_text(start_pos, end_pos, axis);
-                self.obj().emit_by_name::<()>("coordinate-changed", &[&axis, &I16::default()]);
+                if cur_text.parse::<i16>().unwrap_or(0) != 0 {
+                    self.schedule_emit(axis, 0);
+                }
             }
+        }
+
+        fn apply_coord(
+            &self,
+            axis: Axis,
+            cur_text: &str,
+            new_text: &str,
+            coord: i16,
+            cursor_from_end: usize,
+            apply_raw: impl FnOnce(),
+        ) {
+            // cleaned, clamped new_text
+            let coord_text = coord.to_string();
+            if coord_text == new_text {
+                // edit was fine
+                apply_raw();
+            } else if coord_text != cur_text {
+                // edit was normalized and it changes the text
+                self.replace_text(&coord_text, axis);
+                let new_pos = coord_text.chars().count().saturating_sub(cursor_from_end);
+                self.entries[usize::from(axis)].set_position(i32::try_from(new_pos).unwrap_or(-1));
+            } // else edit was ignored
+
+            if cur_text.parse::<i16>().unwrap_or(0) != coord {
+                self.schedule_emit(axis, coord);
+            }
+        }
+
+        fn schedule_emit(&self, axis: Axis, coord: i16) {
+            self.cancel_pending(axis);
+            let sid = timeout_add_local_once(
+                UPDATE_DELAY,
+                clone!(
+                    #[weak(rename_to = this)]
+                    self,
+                    move || {
+                        this.pending.borrow_mut()[usize::from(axis)].take();
+                        this.obj()
+                            .emit_by_name::<()>("coordinate-changed", &[&axis, &I16::from(coord)]);
+                    }
+                ),
+            );
+            self.pending.borrow_mut()[usize::from(axis)].replace((sid, coord));
+        }
+
+        fn flush_pending(&self, axis: Axis) {
+            if let Some(coord) = self.cancel_pending(axis) {
+                self.obj().emit_by_name::<()>("coordinate-changed", &[&axis, &I16::from(coord)]);
+            }
+        }
+
+        fn cancel_pending(&self, axis: Axis) -> Option<i16> {
+            self.pending.borrow_mut()[usize::from(axis)].take().map(|(sid, coord)| {
+                sid.remove();
+                coord
+            })
         }
 
         fn parse_coord(&self, text: &str, axis: Axis) -> Option<i16> {
@@ -232,6 +320,10 @@ mod imp {
                 },
             }
         }
+    }
+
+    fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
+        s.char_indices().nth(char_idx).map_or(s.len(), |(i, _)| i)
     }
 
     fn create_entry(tooltip: &str, placeholder: &str) -> Entry {
