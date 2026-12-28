@@ -945,7 +945,6 @@ fn get_product_name(edid: &[u8]) -> Option<String> {
     None
 }
 
-// TODO checkout GetXIDListRequest
 fn request_outputs<'a, Conn: RequestConnection>(
     conn: &'a Conn,
     res: &ScreenResources,

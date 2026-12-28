@@ -196,7 +196,6 @@ mod imp {
             }
         }
 
-        // TODO bind selected-item to this selected-item ?
         fn on_resolution_selected(&self, dd: &gtk::DropDown) {
             let selected_mode = dd.selected_item().and_downcast::<Mode>();
             if selected_mode != *self.selected_mode.borrow() {
