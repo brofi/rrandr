@@ -6,8 +6,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::de::validate_finite_non_neg_f64;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub enum Auto<T> {
+    #[default]
     Auto,
     Value(T),
 }
@@ -20,16 +21,13 @@ impl<T> Auto<T> {
         }
     }
 
+    #[allow(clippy::wrong_self_convention)] // mirrors Option::is_some_and
     pub fn is_value_and(self, f: impl FnOnce(T) -> bool) -> bool {
         match self {
             Auto::Auto => false,
             Auto::Value(x) => f(x),
         }
     }
-}
-
-impl<T> Default for Auto<T> {
-    fn default() -> Self { Self::Auto }
 }
 
 impl<T> From<T> for Auto<T> {

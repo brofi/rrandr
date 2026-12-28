@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Write};
 use std::thread::{self, JoinHandle};
 
 use async_channel::Sender;
@@ -182,6 +182,7 @@ impl Randr {
         });
     }
 
+    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
     fn handle_crtc_change(&self, data: &NotifyData) -> Result<(), RandrError> {
         let CrtcChange { window, crtc, mode, rotation: rot, x, y, width, height, .. } =
             data.as_cc();
@@ -422,21 +423,44 @@ impl Randr {
         debug!("Applying changes");
         let primary = outputs.iter::<Output>().map(Result::unwrap).find(Output::primary);
         let screen_size = self.get_screen_size(outputs, primary.as_ref());
-        let output_info = self.outputs.borrow();
-        let crtc_info = self.crtcs.borrow();
+        let output_infos = self.outputs.borrow();
+        let crtc_infos = self.crtcs.borrow();
         let transforms = self.transforms.borrow();
-        let mut empty_crtcs: HashMap<&CrtcId, &CrtcInfo> =
-            crtc_info.iter().filter(|(_, c)| c.outputs.is_empty()).collect();
+
+        let (mut empty_crtcs, disabled_crtcs) = self.disable_conflicting_crtcs(
+            outputs,
+            &output_infos,
+            &crtc_infos,
+            &transforms,
+            screen_size,
+        )?;
+        self.apply_screen_size(&crtc_infos, &disabled_crtcs, screen_size)?;
+        self.apply_enabled_outputs(outputs, &output_infos, &crtc_infos, &mut empty_crtcs)?;
+
+        let primary_id = primary.map(|p| p.id()).unwrap_or_default();
+        with_err_msg(self.set_output_primary(primary_id), "set primary output")
+    }
+
+    fn disable_conflicting_crtcs<'a>(
+        &self,
+        outputs: &Outputs,
+        output_infos: &HashMap<OutputId, OutputInfo>,
+        crtc_infos: &'a HashMap<CrtcId, CrtcInfo>,
+        transforms: &HashMap<CrtcId, Transform>,
+        screen_size: ScreenSize,
+    ) -> Result<(HashMap<CrtcId, &'a CrtcInfo>, HashSet<CrtcId>), RandrError> {
+        let mut empty_crtcs: HashMap<CrtcId, &CrtcInfo> = crtc_infos
+            .iter()
+            .filter(|(_, c)| c.outputs.is_empty())
+            .map(|(&id, c)| (id, c))
+            .collect();
         let mut disabled_crtcs: HashSet<CrtcId> = HashSet::new();
+        let cur_size = self.screen_size.get();
+        let screen_size_px_changed =
+            cur_size.width != screen_size.width || cur_size.height != screen_size.height;
 
-        let screen_size_px_changed = self.screen_size.get().width != screen_size.width
-            || self.screen_size.get().height != screen_size.height;
-        let screen_size_mm_changed = self.screen_size.get().mwidth != screen_size.mwidth
-            || self.screen_size.get().mheight != screen_size.mheight;
-
-        // Disable outputs
         for output in outputs.iter::<Output>().map(Result::unwrap) {
-            let Some(crtc_id) = output_info.get(&output.id()).map(|o| &o.crtc) else {
+            let Some(crtc_id) = output_infos.get(&output.id()).map(|o| &o.crtc) else {
                 return Err(RandrError::Message(format!(
                     "Unknown output {}",
                     self.output_label(output.id())
@@ -447,7 +471,7 @@ impl Randr {
                 // Output already disabled
                 continue;
             }
-            let Some(crtc) = crtc_info.get(crtc_id) else {
+            let Some(crtc) = crtc_infos.get(crtc_id) else {
                 return Err(RandrError::Message(format!("Unknown CRTC {crtc_id}")));
             };
             // Even though the crtc dimension contains the transformation, a match error
@@ -473,51 +497,71 @@ impl Randr {
                 // If the output stays disabled and it is the first output on its CRTC, it
                 // becomes free.
                 if !output.enabled() && crtc.outputs.first().is_some_and(|id| *id == output.id()) {
-                    empty_crtcs.insert(crtc_id, crtc);
+                    empty_crtcs.insert(*crtc_id, crtc);
                 }
             }
         }
 
-        if screen_size_px_changed || screen_size_mm_changed {
-            debug!(
-                "Setting screen size to {}x{} px, {}x{} mm",
-                screen_size.width, screen_size.height, screen_size.mwidth, screen_size.mheight
-            );
+        Ok((empty_crtcs, disabled_crtcs))
+    }
 
-            match self.set_screen_size(self.root, screen_size) {
-                Ok(()) => (),
-                // Some drivers reject SetScreenSize with BadMatch when multiple CRTCs are active,
-                // even if they all fit inside the new screen size.
-                Err(e) if is_bad_match(&e) => {
-                    let active_crtcs: Vec<CrtcId> = crtc_info
-                        .iter()
-                        .filter_map(|(&id, c)| {
-                            (!c.outputs.is_empty() && !disabled_crtcs.contains(&id)).then_some(id)
-                        })
-                        .collect();
-                    // No active CRTCs left to disable, so retrying won't help.
-                    if active_crtcs.is_empty() {
-                        return with_err_msg(Err(e), "set screen size");
-                    }
-                    warn!(
-                        "SetScreenSize failed with BadMatch; disabling remaining active CRTCs and \
-                         retrying"
-                    );
-                    for crtc_id in active_crtcs {
-                        with_err_msg(
-                            self.disable_crtc(crtc_id),
-                            &format!("disable CRTC {crtc_id}"),
-                        )?;
-                    }
-                    with_err_msg(self.set_screen_size(self.root, screen_size), "set screen size")?;
-                }
-                Err(e) => return with_err_msg(Err(e), "set screen size"),
-            }
+    fn apply_screen_size(
+        &self,
+        crtc_infos: &HashMap<CrtcId, CrtcInfo>,
+        disabled_crtcs: &HashSet<CrtcId>,
+        screen_size: ScreenSize,
+    ) -> Result<(), RandrError> {
+        let cur_size = self.screen_size.get();
+        if cur_size.width == screen_size.width
+            && cur_size.height == screen_size.height
+            && cur_size.mwidth == screen_size.mwidth
+            && cur_size.mheight == screen_size.mheight
+        {
+            return Ok(());
         }
 
-        // Update outputs
+        debug!(
+            "Setting screen size to {}x{} px, {}x{} mm",
+            screen_size.width, screen_size.height, screen_size.mwidth, screen_size.mheight
+        );
+
+        match self.set_screen_size(self.root, screen_size) {
+            Ok(()) => Ok(()),
+            // Some drivers reject SetScreenSize with BadMatch when multiple CRTCs are active,
+            // even if they all fit inside the new screen size.
+            Err(e) if is_bad_match(&e) => {
+                let active_crtcs: Vec<CrtcId> = crtc_infos
+                    .iter()
+                    .filter_map(|(&id, c)| {
+                        (!c.outputs.is_empty() && !disabled_crtcs.contains(&id)).then_some(id)
+                    })
+                    .collect();
+                // No active CRTCs left to disable, so retrying won't help.
+                if active_crtcs.is_empty() {
+                    return with_err_msg(Err(e), "set screen size");
+                }
+                warn!(
+                    "SetScreenSize failed with BadMatch; disabling remaining active CRTCs and \
+                     retrying"
+                );
+                for crtc_id in active_crtcs {
+                    with_err_msg(self.disable_crtc(crtc_id), &format!("disable CRTC {crtc_id}"))?;
+                }
+                with_err_msg(self.set_screen_size(self.root, screen_size), "set screen size")
+            }
+            Err(e) => with_err_msg(Err(e), "set screen size"),
+        }
+    }
+
+    fn apply_enabled_outputs(
+        &self,
+        outputs: &Outputs,
+        output_infos: &HashMap<OutputId, OutputInfo>,
+        crtc_infos: &HashMap<CrtcId, CrtcInfo>,
+        empty_crtcs: &mut HashMap<CrtcId, &CrtcInfo>,
+    ) -> Result<(), RandrError> {
         for output in outputs.iter::<Output>().map(Result::unwrap).filter(Output::enabled) {
-            let Some(oi) = output_info.get(&output.id()) else {
+            let Some(oi) = output_infos.get(&output.id()) else {
                 return Err(RandrError::Message(format!(
                     "Unknown output {}",
                     self.output_label(output.id())
@@ -525,7 +569,7 @@ impl Randr {
             };
             let mut crtc_id = oi.crtc;
             if crtc_id == 0
-                || crtc_info.get(&crtc_id).is_some_and(|ci: &CrtcInfo| {
+                || crtc_infos.get(&crtc_id).is_some_and(|ci: &CrtcInfo| {
                     ci.outputs.len() > 1 && ci.outputs[0] != output.id()
                 })
             {
@@ -539,7 +583,7 @@ impl Randr {
                             && ci.rotations.contains(output.randr_rotation())
                         {
                             crtc_id = *cid;
-                            empty_crtcs.remove(&cid);
+                            empty_crtcs.remove(cid);
                             break;
                         }
                     }
@@ -552,10 +596,12 @@ impl Randr {
                 }
             }
 
-            let mut transform = Transform::default();
-            transform.matrix11 = Fixed::from(output.scale_x()).0;
-            transform.matrix22 = Fixed::from(output.scale_y()).0;
-            transform.matrix33 = FIXED_ONE;
+            let transform = Transform {
+                matrix11: Fixed::from(output.scale_x()).0,
+                matrix22: Fixed::from(output.scale_y()).0,
+                matrix33: FIXED_ONE,
+                ..Default::default()
+            };
 
             with_err_msg(
                 self.set_crtc_transform(crtc_id, transform),
@@ -575,9 +621,7 @@ impl Randr {
             )?;
         }
 
-        // Set primary output
-        let primary_id = primary.map(|p| p.id()).unwrap_or_default();
-        with_err_msg(self.set_output_primary(primary_id), "set primary output")
+        Ok(())
     }
 
     #[allow(clippy::cast_sign_loss)]
@@ -588,7 +632,7 @@ impl Randr {
             .map(Result::unwrap)
             .filter(Output::enabled)
             .collect::<Vec<_>>();
-        let bounds = Rect::bounds(enabled.iter().map(|o| o.rect()).collect());
+        let bounds = Rect::bounds(enabled.iter().map(Output::rect).collect());
         let width = self
             .screen_size_range
             .min_width
@@ -1013,25 +1057,25 @@ pub fn gen_xrandr_command(outputs: &Outputs) -> String {
     for (i, output) in outputs.iter::<Output>().map(Result::unwrap).enumerate() {
         let pad = if i == 0 { 1 } else { 7 };
         let nl = if u32::try_from(i).unwrap() < outputs.n_items() - 1 { " \\\n" } else { "" };
-        cmd += &format!("{:>pad$}--output {}", "", &output.name());
+        let _ = write!(cmd, "{:>pad$}--output {}", "", &output.name());
         if let Some(mode) = output.mode() {
-            cmd += &format!(" --mode {}x{}", mode.width(), mode.height());
-            cmd += &format!(" --rate {:.2}", mode.refresh());
-            cmd += &format!(" --pos {}x{}", output.x(), output.y());
-            cmd += &format!(" --rotate {}", output.rotation().xrandr());
-            cmd += &format!(" --reflect {}", output.reflection().xrandr());
+            let _ = write!(cmd, " --mode {}x{}", mode.width(), mode.height());
+            let _ = write!(cmd, " --rate {:.2}", mode.refresh());
+            let _ = write!(cmd, " --pos {}x{}", output.x(), output.y());
+            let _ = write!(cmd, " --rotate {}", output.rotation().xrandr());
+            let _ = write!(cmd, " --reflect {}", output.reflection().xrandr());
             if nearly_eq(output.scale_x(), output.scale_y()) {
-                cmd += &format!(" --scale {:.2}", output.scale_x());
+                let _ = write!(cmd, " --scale {:.2}", output.scale_x());
             } else {
-                cmd += &format!(" --scale {:.2}x{:.2}", output.scale_x(), output.scale_y());
+                let _ = write!(cmd, " --scale {:.2}x{:.2}", output.scale_x(), output.scale_y());
             }
             if output.primary() {
                 cmd += " --primary";
-                cmd += &format!(" --dpi {}", &output.name());
+                let _ = write!(cmd, " --dpi {}", &output.name());
             }
             cmd += nl;
         } else {
-            cmd += &format!(" --off{nl}");
+            let _ = write!(cmd, " --off{nl}");
         }
     }
     cmd
@@ -1046,6 +1090,7 @@ impl From<Fixed> for f64 {
 }
 
 impl From<f64> for Fixed {
+    #[allow(clippy::cast_possible_truncation)]
     fn from(f: f64) -> Self { Self((f * 65536.) as i32) }
 }
 

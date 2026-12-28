@@ -15,8 +15,8 @@ pub enum Rotation {
 }
 
 impl Rotation {
-    pub fn rad(&self) -> f64 {
-        match *self {
+    pub fn rad(self) -> f64 {
+        match self {
             Self::Normal => 0.,
             Self::Left => 1.5 * PI,
             Self::Right => PI / 2.,
@@ -24,7 +24,7 @@ impl Rotation {
         }
     }
 
-    pub fn xrandr(&self) -> String { format!("{self:?}").to_lowercase() }
+    pub fn xrandr(self) -> String { format!("{self:?}").to_lowercase() }
 }
 
 impl From<Rotation> for u32 {
@@ -79,8 +79,8 @@ pub enum Reflection {
 }
 
 impl Reflection {
-    pub fn xrandr(&self) -> String {
-        match *self {
+    pub fn xrandr(self) -> String {
+        match self {
             Self::Normal => "normal",
             Self::Horizontal => "x",
             Self::Vertical => "y",

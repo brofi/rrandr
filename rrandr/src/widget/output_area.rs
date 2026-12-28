@@ -163,7 +163,7 @@ mod imp {
         fn focus(&self, direction: DirectionType) -> bool {
             let outputs = self.outputs_in_tab_order();
             try_focus_output_area(&outputs, self.obj().has_focus(), direction, |o| {
-                self.select_and_notify(o)
+                self.select_and_notify(o);
             })
         }
     }
@@ -779,6 +779,7 @@ impl OutputArea {
         self.queue_draw();
     }
 
+    #[allow(clippy::redundant_closure)]
     pub fn connect_output_selected(&self, callback: impl Fn(&Self, &Output) + 'static) {
         self.connect_closure(
             "output-selected",
@@ -787,6 +788,7 @@ impl OutputArea {
         );
     }
 
+    #[allow(clippy::redundant_closure)]
     pub fn connect_output_deselected(&self, callback: impl Fn(&Self) + 'static) {
         self.connect_closure(
             "output-deselected",

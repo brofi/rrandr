@@ -173,7 +173,7 @@ fn gen_readme() {
 fn replace_mark(name: &str, contents: &mut String, replace_with: &str) -> bool {
     if let Some(range) = md_mark_range(name, contents) {
         let replace_with = format!("\n\n{replace_with}\n");
-        if &contents[range.clone()] != replace_with {
+        if contents[range.clone()] != replace_with {
             contents.replace_range(range, &replace_with);
             return true;
         }

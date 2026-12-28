@@ -326,7 +326,7 @@ mod imp {
                     }
                 }
                 _ => (),
-            };
+            }
             Propagation::Proceed
         }
 

@@ -198,7 +198,7 @@ pub fn show_popup_windows(cfg: &Config, btn: &Button) {
         async move {
             btn.set_sensitive(false);
             let dpy = DISPLAY.and_then(|s| CString::new(s).ok());
-            match XCBConnection::connect(dpy.as_ref().map(|c| c.as_c_str())) {
+            match XCBConnection::connect(dpy.as_deref()) {
                 Ok((conn, screen_num)) => {
                     if let Some(visual_type) = get_root_visual_type(&conn, screen_num) {
                         // must outlive visual pointer

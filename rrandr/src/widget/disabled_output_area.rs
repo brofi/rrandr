@@ -143,7 +143,7 @@ mod imp {
         fn focus(&self, direction: DirectionType) -> bool {
             let outputs = self.outputs.borrow().disabled();
             try_focus_output_area(&outputs, self.obj().has_focus(), direction, |o| {
-                self.select_and_notify(o)
+                self.select_and_notify(o);
             })
         }
     }
@@ -393,6 +393,7 @@ impl DisabledOutputArea {
 
     pub fn set_config(&self, cfg: &Config) { self.imp().config.replace(cfg.clone()); }
 
+    #[allow(clippy::redundant_closure)]
     pub fn connect_output_selected(&self, callback: impl Fn(&Self, &Output) + 'static) {
         self.connect_closure(
             "output-selected",
@@ -401,6 +402,7 @@ impl DisabledOutputArea {
         );
     }
 
+    #[allow(clippy::redundant_closure)]
     pub fn connect_output_deselected(&self, callback: impl Fn(&Self) + 'static) {
         self.connect_closure(
             "output-deselected",

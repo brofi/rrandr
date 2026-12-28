@@ -117,7 +117,7 @@ impl DrawContext {
                     refl.set_xx(-1.);
                     refl.set_yy(-1.);
                 }
-                _ => (),
+                Reflection::Normal => (),
             }
             self.cairo.transform(refl);
             self.cairo.rotate(rotation.rad());

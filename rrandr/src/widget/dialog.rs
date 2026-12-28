@@ -177,6 +177,7 @@ impl Dialog {
 
     pub fn show(&self) { self.present(); }
 
+    #[allow(clippy::redundant_closure)]
     pub fn connect_action(&self, callback: impl Fn(&Self, u32) + 'static) {
         self.connect_closure("action", false, closure_local!(|window, i| callback(window, i)));
     }

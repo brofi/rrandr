@@ -443,7 +443,7 @@ mod imp {
                 }));
                 child = c.next_sibling();
             }
-            let visible = output.as_ref().is_some_and(|o| o.enabled());
+            let visible = output.as_ref().is_some_and(Output::enabled);
             self.vsep.set_visible(visible);
             self.tb_advanced.set_visible(visible);
         }
@@ -456,7 +456,7 @@ mod imp {
             while let Some(c) = child {
                 match c.widget_name().as_str() {
                     DD_ROTATION_NAME | DD_REFLECTION_NAME | SC_SCALE_NAME => {
-                        c.set_visible(tb.is_active())
+                        c.set_visible(tb.is_active());
                     }
                     _ => (),
                 }

@@ -266,6 +266,7 @@ impl PositionEntry {
 
     pub fn set_y(&self, text: &str) { self.imp().set_text(text, Axis::Y); }
 
+    #[allow(clippy::redundant_closure)]
     pub fn connect_coordinate_changed(&self, callback: impl Fn(&Self, Axis, I16) + 'static) {
         self.connect_closure(
             "coordinate-changed",

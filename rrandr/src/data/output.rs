@@ -128,11 +128,13 @@ mod imp {
                 Rotation::Left | Rotation::Right => [mode.height(), mode.width()],
             }
             .map(f64::from);
+            #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
             let width = (w * self.scale_x.get()).round() as u16;
             if width != obj.width().get() {
                 self.width.set(width.into());
                 obj.notify_width();
             }
+            #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
             let height = (h * self.scale_y.get()).round() as u16;
             if height != obj.height().get() {
                 self.height.set(height.into());
