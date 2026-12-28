@@ -1,43 +1,15 @@
 use glib::object::ObjectExt;
-use glib::{closure_local, wrapper, Object, ValueDelegate};
+use glib::{closure_local, wrapper, Enum, Object};
 use gtk::subclass::prelude::ObjectSubclassIsExt;
 use gtk::{glib, Accessible, Buildable, ConstraintTarget, Widget};
 
 use crate::data::values::I16;
 
-#[derive(ValueDelegate, Clone, Copy)]
-#[value_delegate(from = u8)]
+#[derive(Debug, Clone, Copy, Enum)]
+#[enum_type(name = "Axis")]
 pub enum Axis {
     X,
     Y,
-}
-
-impl From<u8> for Axis {
-    fn from(v: u8) -> Self {
-        match v {
-            0 => Axis::X,
-            1 => Axis::Y,
-            x => panic!("Not an axis value: {x}"),
-        }
-    }
-}
-
-impl<'a> From<&'a Axis> for u8 {
-    fn from(v: &'a Axis) -> Self { *v as u8 }
-}
-
-impl From<Axis> for u8 {
-    fn from(v: Axis) -> Self { v as u8 }
-}
-
-impl From<usize> for Axis {
-    fn from(v: usize) -> Self {
-        match v {
-            0 => Axis::X,
-            1 => Axis::Y,
-            x => panic!("Not an axis value: {x}"),
-        }
-    }
 }
 
 impl From<Axis> for usize {
@@ -120,37 +92,37 @@ mod imp {
             linkbox.append(&self.entries[usize::from(Axis::Y)]);
             linkbox.set_parent(&*self.obj());
 
-            for (i, entry) in self.entries.iter().enumerate() {
+            for (axis, entry) in [Axis::X, Axis::Y].into_iter().zip(&self.entries) {
                 if let Some(editable) = entry.delegate() {
                     let id = editable.connect_insert_text(clone!(
                         #[weak(rename_to = this)]
                         self,
                         move |editable, text, position| {
-                            this.insert_coord(text, position, Axis::from(i));
+                            this.insert_coord(text, position, axis);
                             editable.stop_signal_emission_by_name("insert-text");
                         }
                     ));
-                    self.insert_handler_ids.borrow_mut()[i] = Some(id);
+                    self.insert_handler_ids.borrow_mut()[usize::from(axis)] = Some(id);
                     let id = editable.connect_delete_text(clone!(
                         #[weak(rename_to = this)]
                         self,
                         move |editable, start_pos, end_pos| {
-                            this.delete_coord(start_pos, end_pos, Axis::from(i));
+                            this.delete_coord(start_pos, end_pos, axis);
                             editable.stop_signal_emission_by_name("delete-text");
                         }
                     ));
-                    self.delete_handler_ids.borrow_mut()[i] = Some(id);
+                    self.delete_handler_ids.borrow_mut()[usize::from(axis)] = Some(id);
                 }
                 entry.connect_activate(clone!(
                     #[weak(rename_to = this)]
                     self,
-                    move |_| this.flush_pending(Axis::from(i))
+                    move |_| this.flush_pending(axis)
                 ));
                 let focus_controller = EventControllerFocus::new();
                 focus_controller.connect_leave(clone!(
                     #[weak(rename_to = this)]
                     self,
-                    move |_| this.flush_pending(Axis::from(i))
+                    move |_| this.flush_pending(axis)
                 ));
                 entry.add_controller(focus_controller);
             }
