@@ -437,7 +437,7 @@ impl Randr {
         self.apply_screen_size(&crtc_infos, &disabled_crtcs, screen_size)?;
         self.apply_enabled_outputs(outputs, &output_infos, &crtc_infos, &mut empty_crtcs)?;
 
-        let primary_id = primary.map(|p| p.id()).unwrap_or_default();
+        let primary_id = primary.map_or(0, |p| p.id());
         with_err_msg(self.set_output_primary(primary_id), "set primary output")
     }
 
@@ -1056,7 +1056,7 @@ pub fn gen_xrandr_command(outputs: &Outputs) -> String {
     for (i, output) in outputs.iter::<Output>().map(Result::unwrap).enumerate() {
         let pad = if i == 0 { 1 } else { 7 };
         let nl = if u32::try_from(i).unwrap() < outputs.n_items() - 1 { " \\\n" } else { "" };
-        let _ = write!(cmd, "{:>pad$}--output {}", "", &output.name());
+        let _ = write!(cmd, "{:>pad$}--output {}", "", output.name());
         if let Some(mode) = output.mode() {
             let _ = write!(cmd, " --mode {}x{}", mode.width(), mode.height());
             let _ = write!(cmd, " --rate {:.2}", mode.refresh());
@@ -1070,7 +1070,7 @@ pub fn gen_xrandr_command(outputs: &Outputs) -> String {
             }
             if output.primary() {
                 cmd += " --primary";
-                let _ = write!(cmd, " --dpi {}", &output.name());
+                let _ = write!(cmd, " --dpi {}", output.name());
             }
             cmd += nl;
         } else {
