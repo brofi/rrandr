@@ -20,7 +20,9 @@ use gtk::{gio, glib};
 fn main() -> ExitCode {
     env_logger::init();
 
-    setlocale(LocaleCategory::LcAll, "");
+    unsafe {
+        setlocale(LocaleCategory::LcAll, "");
+    }
     let domainname = env!("CARGO_PKG_NAME");
     bindtextdomain(domainname, env!("RRANDR_LOCALE_DIR")).expect("bind text domain");
     bind_textdomain_codeset(domainname, "UTF-8").expect("bind text domain encoding");

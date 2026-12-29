@@ -16,7 +16,7 @@ cairo-rs = { version = "0.21.0", features = ["xcb"] }
 config.workspace = true
 env_logger = "0.11.3"
 formatx = "0.2.4"
-gettext-rs = { version = "0.7", features = ["gettext-system"] }
+gettext-rs = { version = "0.8", features = ["gettext-system"] }
 gtk = { workspace = true, features = ["v4_6"] }
 log.workspace = true
 pango = "0.21.0"
