@@ -2,10 +2,14 @@ use std::fmt;
 use std::str::FromStr;
 
 use gtk::gdk;
+use rrandr_config_derive::MarkdownType;
 use serde::de::{self, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-#[derive(Clone, Default)]
+use crate::MarkdownType;
+
+/// Hex RGB string (`#rgb` or `#rrggbb`)
+#[derive(Clone, Default, MarkdownType)]
 pub struct Color {
     r: u8,
     g: u8,

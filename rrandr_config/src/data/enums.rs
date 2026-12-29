@@ -1,9 +1,12 @@
 use std::fmt;
 
 use gtk::pango;
+use rrandr_config_derive::MarkdownType;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+use crate::MarkdownType;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, MarkdownType)]
 #[serde(rename_all = "lowercase")]
 pub enum Weight {
     Thin,
@@ -45,7 +48,7 @@ impl fmt::Display for Weight {
     }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, MarkdownType)]
 #[serde(rename_all = "lowercase")]
 pub enum BorderStyle {
     Solid,

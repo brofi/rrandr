@@ -111,6 +111,16 @@ The first file found in the following order is used:
 
 If `$XDG_CONFIG_HOME` is unset, it defaults to `$HOME/.config`.
 
+Custom types:
+
+[//]: # (<mark_config_types>)
+
+* `BorderStyle`: `solid`, `dotted`, `dashed`, `none`
+* `Weight`: `thin`, `ultralight`, `light`, `semilight`, `book`, `normal`, `medium`, `semibold`, `bold`, `ultrabold`, `heavy`, `ultraheavy`
+* `Color`: Hex RGB string (`#rgb` or `#rrggbb`)
+
+[//]: # (</mark_config_types>)
+
 All available options are listed below, grouped by TOML table.
 
 [//]: # (<mark_config>)
@@ -144,7 +154,6 @@ All available options are listed below, grouped by TOML table.
 | `family` | `String` | `monospace` | Font family |
 | `size` | `Integer` | `12` | Font size in pt |
 | `weight` | `Weight` | `bold` | Font weight |
-
 
 ### `[display.colors.light]` Output area light theme colors
 
@@ -183,7 +192,6 @@ All available options are listed below, grouped by TOML table.
 | `family` | `String` | `Sans` | Font family |
 | `size` | `Integer or "auto"` | `auto` | Font size in pt or `auto` |
 | `weight` | `Weight` | `bold` | Font weight |
-
 
 ### `[popup.colors.light]` Identify popup light theme colors
 

@@ -165,7 +165,11 @@ fn gen_config() {
 fn gen_readme() {
     let readme = Path::new("../README.md");
     if let Ok(mut contents) = fs::read_to_string(readme) {
-        if replace_mark("mark_config", &mut contents, &Config::to_markdown_table("", 3)) {
+        let types_changed =
+            replace_mark("mark_config_types", &mut contents, &config::custom_types_markdown());
+        let table_changed =
+            replace_mark("mark_config", &mut contents, &Config::to_markdown_table("", 3));
+        if types_changed || table_changed {
             fs::write(readme, contents).unwrap_or_else(|_| panic!("should write {:#?}", readme));
         }
     }
@@ -173,7 +177,7 @@ fn gen_readme() {
 
 fn replace_mark(name: &str, contents: &mut String, replace_with: &str) -> bool {
     if let Some(range) = md_mark_range(name, contents) {
-        let replace_with = format!("\n\n{replace_with}\n");
+        let replace_with = format!("\n\n{}\n\n", replace_with.trim_end());
         if contents[range.clone()] != replace_with {
             contents.replace_range(range, &replace_with);
             return true;

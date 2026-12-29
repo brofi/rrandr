@@ -15,6 +15,7 @@ use rrandr_config_derive::MarkdownTable;
 use serde::{Deserialize, Serialize};
 
 use crate::data::color::Color;
+use crate::data::enums::{BorderStyle, Weight};
 
 #[derive(Clone, Deserialize, Serialize, MarkdownTable)]
 #[serde(default)]
@@ -114,6 +115,15 @@ impl Config {
     }
 }
 
+pub fn custom_types_markdown() -> String {
+    [BorderStyle::to_markdown_type(), Weight::to_markdown_type(), Color::to_markdown_type()]
+        .join("\n")
+}
+
 pub trait MarkdownTable {
     fn to_markdown_table(key: &str, lvl: u8) -> String;
+}
+
+pub trait MarkdownType {
+    fn to_markdown_type() -> String;
 }
