@@ -21,7 +21,7 @@ gtk = { workspace = true, features = ["v4_6"] }
 log.workspace = true
 pango = "0.21.0"
 pangocairo = "0.21.0"
-x11rb = { version = "0.13.1", features = [
+x11rb = { version = "0.14", features = [
     "randr",
     "render",
     "allow-unsafe-code",
