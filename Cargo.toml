@@ -6,4 +6,4 @@ resolver = "2"
 config = { path = "rrandr_config", package = "rrandr_config" }
 gtk = { version = "0.10.0", package = "gtk4" }
 log = "0.4.22"
-toml = "0.8.14"
+toml = "1.2"
