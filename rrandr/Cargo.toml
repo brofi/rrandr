@@ -13,12 +13,12 @@ categories = ["gui", "config"]
 [dependencies]
 async-channel = "2.3.1"
 cairo-rs = { version = "0.21.0", features = ["xcb"] }
-config = { path = "../rrandr_config", package = "rrandr_config" }
+config.workspace = true
 env_logger = "0.11.3"
 formatx = "0.2.4"
 gettext-rs = { version = "0.7", features = ["gettext-system"] }
-gtk = { version = "0.10.0", package = "gtk4", features = ["v4_6"] }
-log = "0.4.22"
+gtk = { workspace = true, features = ["v4_6"] }
+log.workspace = true
 pango = "0.21.0"
 pangocairo = "0.21.0"
 x11rb = { version = "0.13.1", features = [
@@ -28,6 +28,6 @@ x11rb = { version = "0.13.1", features = [
 ] }
 
 [build-dependencies]
-config = { path = "../rrandr_config", package = "rrandr_config" }
+config.workspace = true
 glib-build-tools = "0.21.0"
-toml = "0.8.14"
+toml.workspace = true
