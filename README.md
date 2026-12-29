@@ -7,23 +7,23 @@
 <h1 align="center">RRandR - A graphical interface to the RandR X Window System extension</h1>
 
 <p align="center">
-    <a href="https://github.com/brofi/rrandr/actions/workflows/ci.yml" title="CI status">
-        <img alt="CI"
-             src="https://img.shields.io/github/actions/workflow/status/brofi/rrandr/ci.yml?branch=master&amp;label=&amp;labelColor=555&amp;logo=github&amp;logoColor=white"/>
-    </a>
-    <a href="COPYING" title="License">
-        <img alt="License: GPL-3.0-or-later"
-             src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg?label=&amp;labelColor=555&amp;logo=gnu&amp;logoColor=white"/>
-    </a>
-    <a href="https://aur.archlinux.org/packages/rrandr-git" title="AUR package">
-        <img alt="AUR version"
-             src="https://img.shields.io/aur/version/rrandr-git?label=&amp;labelColor=555&amp;logo=archlinux&amp;logoColor=white"/>
-    </a>
+    <a href="https://github.com/brofi/rrandr/actions/workflows/ci.yml" title="CI status"><img
+        alt="CI"
+        src="https://img.shields.io/github/actions/workflow/status/brofi/rrandr/ci.yml?branch=master&amp;label=&amp;labelColor=555&amp;logo=github&amp;logoColor=white"/></a>
+    <a href="COPYING" title="License"><img
+        alt="License: GPL-3.0-or-later"
+        src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg?label=&amp;labelColor=555&amp;logo=gnu&amp;logoColor=white"/></a>
+    <a href="https://aur.archlinux.org/packages/rrandr-git" title="AUR package"><img
+        alt="AUR version"
+        src="https://img.shields.io/aur/version/rrandr-git?label=&amp;labelColor=555&amp;logo=archlinux&amp;logoColor=white"/></a>
 </p>
 
 <p align="center">
-  <img alt="Screenshot of RRandR"
-       src="rrandr/src/res/screenshot.png">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="rrandr/src/res/screenshot_dark.png"/>
+    <source media="(prefers-color-scheme: light)" srcset="rrandr/src/res/screenshot_light.png"/>
+    <img alt="Screenshot of RRandR" src="rrandr/src/res/screenshot_dark.png"/>
+  </picture>
 </p>
 
 ## About
