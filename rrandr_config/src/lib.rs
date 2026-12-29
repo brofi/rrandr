@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use display::Display;
 use glib::{home_dir, user_config_dir};
+use gtk::prelude::ObjectExt;
 use gtk::{glib, Settings};
 use log::{info, warn};
 use popup::Popup;
@@ -58,13 +59,11 @@ impl Default for Config {
 macro_rules! impl_color {
     ($table:ident, $fn:ident, $attr:ident) => {
         pub fn $fn(&self) -> Color {
-            self.settings.as_ref().map_or(self.$table.colors.dark.$attr.clone(), |s| {
-                if s.is_gtk_application_prefer_dark_theme() {
-                    self.$table.colors.dark.$attr.clone()
-                } else {
-                    self.$table.colors.light.$attr.clone()
-                }
-            })
+            if self.prefer_dark_theme() {
+                self.$table.colors.dark.$attr.clone()
+            } else {
+                self.$table.colors.light.$attr.clone()
+            }
         }
     };
 }
@@ -112,6 +111,26 @@ impl Config {
             home_dir().join(String::from(".") + &cfg),
         ];
         cfgs.iter().find(|&cfg| cfg.exists()).cloned()
+    }
+
+    fn prefer_dark_theme(&self) -> bool {
+        let Some(s) = self.settings.as_ref() else {
+            return true;
+        };
+
+        // GTK 4.20+ exposes `gtk-interface-color-scheme`; fall back to the
+        // deprecated `gtk-application-prefer-dark-theme` on older GTK versions.
+        let prop = "gtk-interface-color-scheme";
+        if s.has_property(prop) {
+            if let Ok(val) = s.property_value(prop).get::<&glib::EnumValue>() {
+                match val.nick() {
+                    "dark" => return true,
+                    "light" => return false,
+                    _ => (),
+                }
+            }
+        }
+        s.is_gtk_application_prefer_dark_theme()
     }
 }
 
