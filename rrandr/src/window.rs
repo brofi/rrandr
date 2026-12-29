@@ -490,7 +490,7 @@ mod imp {
             if about.comments().unwrap() != env!("CARGO_PKG_DESCRIPTION") {
                 warn!("About dialog description differs from crate description");
             }
-            about.show();
+            about.present();
         }
 
         #[template_callback]

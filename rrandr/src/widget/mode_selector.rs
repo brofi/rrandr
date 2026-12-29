@@ -8,7 +8,7 @@ mod imp {
 
     use gettextrs::gettext;
     use gio::ListModel;
-    use glib::object::{CastNone, IsA};
+    use glib::object::{Cast, CastNone, IsA};
     use glib::subclass::object::{ObjectImpl, ObjectImplExt};
     use glib::subclass::types::{ObjectSubclass, ObjectSubclassExt, ObjectSubclassIsExt};
     use glib::subclass::Signal;
@@ -252,6 +252,7 @@ mod imp {
         ) -> SignalListItemFactory {
             let factory = SignalListItemFactory::new();
             factory.connect_setup(|_f, list_item| {
+                let list_item = list_item.downcast_ref::<ListItem>().unwrap();
                 let hbox = Box::builder()
                     .orientation(Orientation::Horizontal)
                     .spacing(4)
@@ -267,6 +268,7 @@ mod imp {
                 #[weak]
                 dd,
                 move |_f, list_item| {
+                    let list_item = list_item.downcast_ref::<ListItem>().unwrap();
                     if let (Some(label), Some(mode)) = (
                         list_item
                             .child()
@@ -293,6 +295,7 @@ mod imp {
                 #[weak]
                 dd,
                 move |_f, list_item| {
+                    let list_item = list_item.downcast_ref::<ListItem>().unwrap();
                     if let Some(handler) =
                         this.selected_handlers_list_item.borrow_mut().remove(list_item)
                     {
@@ -307,9 +310,11 @@ mod imp {
     fn factory(bind_mode: impl Fn(&Label, &Mode) + 'static) -> SignalListItemFactory {
         let factory = SignalListItemFactory::new();
         factory.connect_setup(|_f, list_item| {
+            let list_item = list_item.downcast_ref::<ListItem>().unwrap();
             list_item.set_child(Some(&Label::new(None)));
         });
         factory.connect_bind(move |_f, list_item| {
+            let list_item = list_item.downcast_ref::<ListItem>().unwrap();
             if let (Some(label), Some(mode)) =
                 (list_item.child().and_downcast::<Label>(), list_item.item().and_downcast::<Mode>())
             {

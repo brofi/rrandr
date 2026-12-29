@@ -4,6 +4,6 @@ resolver = "2"
 
 [workspace.dependencies]
 config = { path = "rrandr_config", package = "rrandr_config" }
-gtk = { version = "0.10.0", package = "gtk4" }
+gtk = { version = "0.11", package = "gtk4" }
 log = "0.4.22"
 toml = "1.2"

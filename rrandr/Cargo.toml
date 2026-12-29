@@ -12,15 +12,15 @@ categories = ["gui", "config"]
 
 [dependencies]
 async-channel = "2.3.1"
-cairo-rs = { version = "0.21.0", features = ["xcb"] }
+cairo-rs = { version = "0.22", features = ["xcb"] }
 config.workspace = true
 env_logger = "0.11.3"
 formatx = "0.2.4"
 gettext-rs = { version = "0.8", features = ["gettext-system"] }
-gtk = { workspace = true, features = ["v4_6"] }
+gtk = { workspace = true, features = ["v4_10"] }
 log.workspace = true
-pango = "0.21.0"
-pangocairo = "0.21.0"
+pango = "0.22"
+pangocairo = "0.22"
 x11rb = { version = "0.14", features = [
     "randr",
     "render",
@@ -29,5 +29,5 @@ x11rb = { version = "0.14", features = [
 
 [build-dependencies]
 config.workspace = true
-glib-build-tools = "0.21.0"
+glib-build-tools = "0.22"
 toml.workspace = true
